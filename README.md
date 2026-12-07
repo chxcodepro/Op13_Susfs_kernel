@@ -1,23 +1,23 @@
 <!--
   Op13_Susfs_kernel — README
   Repo: ox1d3x3/Op13_Susfs_kernel
-  README revision: 2026-11-08 (SukiSU v4.3 extensions backport · BakaSU v111)
+  README revision: 2026-11-28 (ColorOS 17 Global / Android 17 · BakaSU v112 · SukiSU Nova v115 · SUSFS v2.4.0)
 -->
 
 <h1 align="center">If This Kernel is useful to you, a ⭐ helps others find it.</h1>
 
 <div align="center">
 
-<img src="./.github/assets/hero.svg" alt="OP13 GKI Kernel banner — OnePlus 13, Android 17, BakaSU and SukiSU Ultra with SUSFS" width="100%" />
+<img src="./.github/assets/hero.svg" alt="OP13 GKI Kernel banner — OnePlus 13, Android 17, BakaSU and SukiSU Nova with SUSFS" width="100%" />
 
 <br/>
 
 <!-- Build lanes -->
 <a href="../../actions/workflows/Build_ReSukiSU.yml">
-  <img alt="BakaSU build" src="https://img.shields.io/badge/build-BakaSU%20v111-0A84FF?style=flat-square&logo=github" />
+  <img alt="BakaSU build" src="https://img.shields.io/badge/build-BakaSU%20v112-0A84FF?style=flat-square&logo=github" />
 </a>
 <a href="../../actions/workflows/Build%20SukiSU_Ultra.yml">
-  <img alt="SukiSU Ultra build" src="https://img.shields.io/badge/build-SukiSU%20Ultra%20v114-0A84FF?style=flat-square&logo=github" />
+  <img alt="SukiSU Nova build" src="https://img.shields.io/badge/build-SukiSU%20Nova%20v115-0A84FF?style=flat-square&logo=github" />
 </a>
 
 <br/>
@@ -35,10 +35,10 @@
 
 <br/>
 
-<img alt="Device" src="https://img.shields.io/badge/Device-OnePlus%2013%20CN%20(PJZ110%20%C2%B7%20sun)-111111?style=flat-square" />
-<img alt="ROM" src="https://img.shields.io/badge/ROM-ColorOS%2017%20CN%20(Android%2017)-111111?style=flat-square" />
+<img alt="Device" src="https://img.shields.io/badge/Device-OnePlus%2013%20(PJZ110%20%2F%20CPH2653%20%C2%B7%20sun)-111111?style=flat-square" />
+<img alt="ROM" src="https://img.shields.io/badge/ROM-ColorOS%2017%20Global%20%2F%20CN%20(Android%2017)-111111?style=flat-square" />
 <img alt="Kernel" src="https://img.shields.io/badge/Kernel-6.6.118%20(GKI%202.0)-111111?style=flat-square" />
-<img alt="SUSFS" src="https://img.shields.io/badge/SUSFS-v2.3.0%20(CCTV18)-111111?style=flat-square" />
+<img alt="SUSFS" src="https://img.shields.io/badge/SUSFS-v2.4.0%20(CCTV18)-111111?style=flat-square" />
 
 </div>
 
@@ -46,9 +46,10 @@
 
 ## Overview
 
-A daily‑driver focused **Linux 6.6 GKI 2.0** kernel for the **OnePlus 13 CN**
-(`PJZ110` / `sun` / `SM8750`), built entirely from GitHub Actions and targeting
-**ColorOS 17 CN (Android 17)**. The goal is a **stock‑like, stable, battery‑friendly
+A daily‑driver focused **Linux 6.6 GKI 2.0** kernel for the **OnePlus 13**
+(`sun` / `SM8750`; CN `PJZ110` hardware, also run with converted Global firmware),
+built entirely from GitHub Actions and targeting **ColorOS 17 (Android 17)** —
+**Global** by default, CN by changing one input. The goal is a **stock‑like, stable, battery‑friendly
 baseline** with modern root + SUSFS hiding — not a maxed‑out benchmark build.
 
 Two root solutions are offered as separate build **lanes**, both sharing the same
@@ -56,24 +57,18 @@ CCTV18 OP13 source, toolchain and SUSFS tree:
 
 | Lane | Workflow | Root solution | Manager APK | Pick it if… |
 |---|---|---|---|---|
-| **BakaSU** (Recommended) | `Build_ReSukiSU.yml` | [BakaSU](https://github.com/Baka-SU/BakaSU) (formerly ReSukiSU) | latest BakaSU manager | you want the daily driver — the most tested lane |
-| **SukiSU Ultra** | `Build SukiSU_Ultra.yml` | [SukiSU‑Ultra](https://github.com/SukiSU-Ultra/SukiSU-Ultra) (`builtin`, UAPI 6 + extension ABI 2 backport) | v4.3.0-r2 / 41150, or a checked compatible stable release | you want SukiSU Ultra with KPM support |
+| **BakaSU** (Recommended) | `Build_ReSukiSU.yml` | [BakaSU](https://github.com/Baka-SU/BakaSU) (formerly ReSukiSU) | a **current** BakaSU manager (UAPI 6, e.g. [cctv18/BakaSU_CI](https://github.com/cctv18/BakaSU_CI/releases)) | you want the daily driver — the most tested lane, and what CCTV18 itself ships |
+| **SukiSU Nova** | `Build SukiSU_Ultra.yml` | [SukiSU‑Nova](https://github.com/SukiSU-Nova/SukiSU-Nova) (`builtin` branch; formerly SukiSU Ultra) | **SukiSU Nova v3.0.0+** (`com.sukisu.nova`) | you want SukiSU with KPM support |
 
 > [!IMPORTANT]
-> **SukiSU Manager pairing:** new builds default to native UAPI 6 with v4.3
-> version customization and extension ABI 2, targeting v4.3.0-r2 / 41150.
-> Both `auto` and numeric version choices check the actual Manager UAPI and
-> extension requirements before building. Existing release assets retain the pair
-> recorded in their own build summary; this source update requires a new build.
-> The earlier UAPI 5 pair remains selectable with driver `0af2cf9` and Manager
-> v4.2.1 / 40994.
-
-> [!WARNING]
-> **Startup regression:** build [40794283862](https://github.com/chxcodepro/Op13_Susfs_kernel/actions/runs/40794283862)
-> (`v114-17`) received a launcher/reboot failure report. New source removes the
-> default-deny `mount_hide` hook and disables unwired PREINIT support while
-> retaining UAPI 6. This is a source-level repair candidate awaiting a new build
-> and phone validation; the existing `v114-17` archive remains affected.
+> **Manager APKs changed in this release (both lanes now use kernel UAPI 6).**
+> The manager only works when its UAPI matches the kernel's.
+> - **BakaSU:** update to a current BakaSU manager build; older builds (UAPI 5) show
+>   root as unavailable.
+> - **SukiSU:** SukiSU Ultra was **renamed SukiSU Nova** upstream (new package
+>   `com.sukisu.nova`, versions restart at v3.0.0). The old SukiSU Ultra v4.x
+>   managers (`com.sukisu.ultra`) do **not** work with this kernel — install the
+>   Nova manager and uninstall the old one.
 
 > **About "android15" in the version string.** `uname -r` contains
 > `android15-8` on **stock ColorOS 17 too** — it names the GKI kernel branch
@@ -88,10 +83,9 @@ CCTV18 OP13 source, toolchain and SUSFS tree:
 > [`docs/deprecated/Build_KSUN.yml.deprecated`](./docs/deprecated/Build_KSUN.yml.deprecated)).
 > See [`docs/deprecated/WHY_KSUN_DEPRECATED.md`](./docs/deprecated/WHY_KSUN_DEPRECATED.md).
 
-> **Current release line: SukiSU Ultra `v114` · BakaSU `v111`** — ColorOS 17
-> stock uname, ADIOS + Re:Kernel + Baseband‑Guard actually enabled, two
-> upstream security fixes. See
-> [`docs/RELEASE_v114_v111.md`](./docs/RELEASE_v114_v111.md).
+> **Current release line: BakaSU `v112` · SukiSU Nova `v115`** — SUSFS v2.4.0,
+> latest drivers, ColorOS 17 **Global** stock uname. See
+> [`docs/RELEASE_v115_v112.md`](./docs/RELEASE_v115_v112.md).
 
 ---
 
@@ -104,21 +98,19 @@ several times.
 | Component | Source | Pin |
 |---|---|---|
 | Kernel | `cctv18/android_kernel_common_oneplus_sm8750` @ `oneplus/sm8750_b_16.0.0_oneplus_13_6.6.118` | `2a4726b` (6.6.118) |
-| SUSFS — BakaSU lane | `cctv18/susfs4oki` (`oki-android15-6.6`) | `3f6aae5` (v2.3.0) |
-| SUSFS — SukiSU lane | `cctv18/susfs4oki` (`oki-android15-6.6`) | `3f6aae5` (v2.3.0) + driver static-key ABI patch |
-| BakaSU driver | `Baka-SU/BakaSU` `main` | `d7260ca` |
-| SukiSU driver | `SukiSU-Ultra/SukiSU-Ultra` `builtin` | `ce75122` + startup/CCTV18 repair + v4.3 extensions and applicable r1 fixes |
-| Build assets | `cctv18/oppo_oplus_realme_sm8750` | `21db9e7` |
-| Packaging | [osm0sis/AnyKernel3](https://github.com/osm0sis/AnyKernel3) | `020dfec` |
+| SUSFS (both lanes) | `cctv18/susfs4oki` (`oki-android15-6.6`) | `c7f303f` (v2.4.0) |
+| BakaSU driver | `Baka-SU/BakaSU` `main` | `8f80c06` |
+| SukiSU Nova driver | `SukiSU-Nova/SukiSU-Nova` `builtin` | `4bec532` |
+| Build assets | `cctv18/oppo_oplus_realme_sm8750` | `1f68e2c` |
+| Baseband‑Guard | `cctv18/Baseband-guard` | `a5b57f1` |
+| Packaging | [osm0sis/AnyKernel3](https://github.com/osm0sis/AnyKernel3) scripts + ARM64 tools from [cctv18/AnyKernel3](https://github.com/cctv18/AnyKernel3) | `020dfec` + `091ee58` |
 | Toolchain | CCTV18 prebuilt LLVM/Clang 18 (`r510928`) | release tag |
 
-> **Keep driver and SUSFS paired.** Both defaults use `3f6aae5`. The new SukiSU
-> `ce75122` default keeps the static-key ABI repair and policy-query guard,
-> excludes the new `mount_hide` file-open filter and reports PREINIT unsupported.
-> The legacy `0af2cf9` / `3f6aae5` pair also receives its kernel SELinux helper
-> wrappers. Upstream's alternative `2d1de62` / `2919a9a`
-> pair retains its hook-enabled path. BakaSU uses its own SELinux hiding.
-> Both workflows check the driver/SUSFS generation before applying patches.
+> **One SUSFS for both lanes again.** SUSFS v2.4.0 was rebased upstream onto
+> 6.6.143, but it applies to this 6.6.118 source exactly like v2.3.0 did (only the
+> known, handled `task_mmu.c` hunk). Both drivers were synced with it upstream.
+> **Driver and SUSFS must be the same generation** — both workflows have a pairing
+> guard that fails the build on a mismatch.
 
 ### Key inputs (set them when you press *Run workflow*)
 
@@ -132,10 +124,10 @@ several times.
 | `susfs_patch_policy` | `audited_cctv18` / `strict` / `native_cctv18` | `audited_cctv18` |
 | `hook_mode` | Hook target (inline SUSFS vs. auto/test modes) | `inline_susfs` |
 | `kpm_enable` | Kernel‑side KPM (SukiSU only; BakaSU has none) | SukiSU: on · BakaSU: off |
-| `kernel_suffix` | Stock‑mimic `LOCALVERSION` (controls `uname -r`) | ColorOS 17 CN stock value |
+| `kernel_suffix` | Stock‑mimic `LOCALVERSION` (controls `uname -r`) | ColorOS 17 **Global** stock value |
 | `kernel_name` | Display banner shown by the flasher | lane name |
 | `optimise` | `O2` (stable) or `O3` (test‑only) | `O2` |
-| `zram_module` / `zram_comp` | Extra LZ4/LZ4HC/ZSTD support / generic module's preferred compressor; ZRAM and ZSMALLOC stay modular | On / `lz4` |
+| `zram_module` / `zram_comp` | Stock ZRAM module layout (`=m`, recovery‑safe) with LZ4 built in / preferred runtime compressor | On / `lz4` |
 | `lz4_zram_patch` | Extra LZ4 ZRAM patch (touches kernel headers → KMI risk) | Off |
 | `bbr` | TCP BBR (`On` = available, `Default` = default congestion control) | On |
 | `proxy` | Netfilter extras (HL target/match, IP_SET) | On |
@@ -145,46 +137,11 @@ several times.
 | `BUILD_USER` / `BUILD_HOST` | `/proc/version` identity | `kleaf` / `build-host` (stock GKI) |
 | `clean_ccache` | Wipe ccache before building | false |
 
-### SukiSU version dropdown
-
-**Sync SukiSU versions** refreshes the dropdown daily at 10:23 Asia/Shanghai
-(GitHub scheduling may be delayed), or when run manually. It keeps `auto`, the
-latest official stable versionCode, `41140` (v4.3.0-r1), `40994`, `40900`, and `40796`. A changed release
-creates one commit on the default branch; unchanged releases create none.
-
-Set the repository Actions secret `SUKISU_VERSION_SYNC_TOKEN` to a fine-grained
-token limited to this repository with **Contents: read and write** and
-**Workflows: read and write**. The default `GITHUB_TOKEN` cannot update workflow
-files ([permission requirements](https://docs.github.com/en/rest/repos/contents#create-or-update-file-contents)).
-Branch protection must permit the token's owner to push; a rejected push
-fails the sync rather than bypassing protection.
-
-The build summary records the resolved driver version, source commit, UAPI,
-extension ABI and version-spoof support. Both `auto` and numeric selections
-read the official Manager's headers; numeric selections record `manual-checked`.
-Only the explicit pre-UAPI `6c13a06` / 40796 lane uses `manual-unchecked`.
-
-Keep the default `ce75122` / `3f6aae5` pair and select `auto` or `41150` for
-Manager **v4.3.0-r2**. The builtin patch adds version-spoof GET/SET/RESET,
-version response hooks, extension capabilities and ABI 2 enumeration. The
-existing startup exclusions, static-key repair, KPM pipeline and SELinux
-policy-query guard remain in place. A final linked-symbol check verifies the
-version-spoof IO handler before packaging.
-
-The legacy `0af2cf9` / `3f6aae5` / `40994` pair remains available for Manager
-v4.2.1. A version choice updates the reported numeric version; source refs and
-backports are selected separately. See the [v4.3 adaptation report](docs/SUKISU_v4.3_ADAPTATION.md)
-for the latest two release summaries, patch provenance, use and recovery.
-
-> **Feature inputs:** ADIOS and Re:Kernel use the existing kernel sources;
-> Baseband‑Guard installs its pinned LSM source. FengChi/HMBIRD and extra
-> compression patches remain best-effort. Check `_ox_debug/optional-patches.log`
-> and `config-scan.txt` for each build's actual result.
-
-> **Moving ROMs?** `kernel_suffix` defaults to the ColorOS 17 CN stock value
-> `android15-8-g9bc34d5b0c79-abogki537459655-4k`. For ColorOS 16 use
-> `android15-8-g93e223c276e7-abogki500782043-4k`. The kernel source is the same
-> 6.6.118 for both.
+> **Match your ROM.** `kernel_suffix` defaults to ColorOS 17 **Global**
+> (`CPH2653_17.0.0.102`): `android15-8-gc4127a25dcf3-ab15863337-4k`.
+> For ColorOS 17 **CN** (`PJZ110_17.0.0.103`) use
+> `android15-8-g9bc34d5b0c79-abogki537459655-4k`. Check yours on the stock kernel
+> with `uname -r` (Settings → About → Version → Kernel version).
 
 ### Outputs
 
@@ -204,22 +161,22 @@ Each run uploads one artifact containing:
 ## Features
 
 - **GKI 2.0** packaging as an AnyKernel3 flashable ZIP
-- **Root:** BakaSU **or** SukiSU Ultra (one per lane)
-- **SUSFS v2.3.0** (CCTV18 `susfs4oki`) with inline hook — SUS path / mount /
-  kstat / map, `uname` spoof, cmdline/bootconfig spoof, open‑redirect, KSU/SUSFS
-  symbol hiding (SUSFS logging is off to save battery)
-- **SELinux context hiding** — BakaSU's own implementation, or SukiSU builtin's
-  with the matching SUSFS pair
-- **Stock‑mimic identity** — `uname -r` matches ColorOS 17 CN exactly (no trailing
-  `+`), and `/proc/version` reports the stock `kleaf@build-host`
-- Optional **ADIOS** default I/O scheduler, **Re:Kernel**, **Baseband‑Guard** LSM
-- **Vendor-compatible modular ZRAM** with LZ4 / LZ4HC / ZSTD support, **TCP BBR**, **NTSYNC**, netfilter extras
+- **Root:** BakaSU **or** SukiSU Nova (one per lane)
+- **SUSFS v2.4.0** (CCTV18 `susfs4oki`) with inline hook — SUS path (with per‑UID
+  filter) / mount / kstat / map, **priority‑UID filter**, `uname` spoof,
+  cmdline/bootconfig spoof, open‑redirect, KSU/SUSFS symbol hiding (SUSFS logging
+  is off to save battery)
+- **SELinux context hiding** — SUSFS v2.4.0's hooks, used through each driver's
+  SUSFS path (verified in every build)
+- **Stock‑mimic identity** — `uname -r` matches ColorOS 17 Global exactly (no
+  trailing `+`), and `/proc/version` reports the stock `kleaf@build-host`
+- **ADIOS** I/O scheduler (set as default), **Re:Kernel**, **Baseband‑Guard** LSM
+  (protects modem/baseband partitions; `boot`, `init_boot` and `recovery` stay
+  writable so kernels and custom recoveries can be flashed from Android)
+- **ZRAM** as stock modules (keeps custom recovery bootable) with **LZ4** built in, **TCP BBR**, netfilter extras
 - **Security fixes** on top of CCTV18's source: CVE‑2026‑43499 (rtmutex) and the
   6.6‑stable posix‑cpu‑timers use‑after‑free fix
-- **KPM** support on the SukiSU lane, including final-Image KernelPatch injection
-  and standalone/AnyKernel3 Image consistency checks; no modules bundled
-- **SukiSU version customization** and kernel-driven extension discovery
-  through the v4.3 builtin backport
+- **KPM** support on the SukiSU Nova lane (kernel support only — no modules bundled)
 
 **Companion module:** **X1 Kernel Manager** (`ox_op13_kernel_manager`) — WebUI
 for profiles, ZRAM, charging and live stats, plus the SUSFS privacy layer (path /
@@ -251,11 +208,11 @@ the module rather than the kernel, to stay within GKI 2.0 KMI limits.
    **Actions** run artifact).
 2. Flash it with a kernel flasher or your root manager's AnyKernel3 flasher.
 3. Reboot.
-4. Install the matching manager APK — **BakaSU:** latest BakaSU manager ·
-   **SukiSU:** the release recorded in the build summary.
-5. Optional: install **X1 Kernel Manager**. On BakaSU, mount hiding needs the
-   `ksu_susfs` binary (from the susfs4ksu module); SukiSU v4.2.0's `ksud` has it
-   built in.
+4. Install the matching manager APK — **BakaSU:** a current BakaSU manager
+   (UAPI 6) · **SukiSU:** **SukiSU Nova v3.0.0+** (`com.sukisu.nova`).
+5. Update your SUSFS userspace (module / `ksu_susfs`) to one built for **SUSFS
+   v2.4.0**, so the new filters are configurable.
+6. Optional: install **X1 Kernel Manager**.
 
 > Switching lanes (e.g. SukiSU → BakaSU)? Reinstall your SUSFS/manager modules
 > afterwards to clear stale state.
@@ -267,10 +224,10 @@ the module rather than the kernel, to stay within GKI 2.0 KMI limits.
 ```sh
 # Stock-mimic uname — should end in "-4k" with no trailing "+"
 uname -r
-# expected: 6.6.118-android15-8-g9bc34d5b0c79-abogki537459655-4k
+# expected (Global): 6.6.118-android15-8-gc4127a25dcf3-ab15863337-4k
 
 # SUSFS kernel options
-su -c 'zcat /proc/config.gz | grep -E "^CONFIG_KSU_SUSFS(_SUS_PATH|_SUS_MOUNT|_SUS_KSTAT|_SUS_MAP|_SPOOF_UNAME)?="'
+su -c 'zcat /proc/config.gz | grep -E "^CONFIG_KSU_SUSFS(_SUS_PATH|_SUS_MOUNT|_SUS_KSTAT|_SUS_MAP|_SPOOF_UNAME|_PRIORITY_UID_FILTER)?="'
 
 # ADIOS scheduler, Re:Kernel, Baseband-Guard
 su -c 'zcat /proc/config.gz | grep -E "^CONFIG_(MQ_IOSCHED_ADIOS|REKERNEL|BBG)="'
@@ -289,10 +246,9 @@ su -c 'dmesg | grep -E "scanning manager|Crowning manager"'
 - **`su` fails in Termux/adb with `cannot execute: required file not found`, but
   apps still get root** — driver and SUSFS are from different generations. Use
   the pinned defaults; check `_ox_debug/pairing.txt`.
-- **SukiSU: root unavailable / App Profile writes fail** — compare the installed
-  Manager release and UAPI with the build summary. Both `auto` and numeric
-  selections verify the interface; numeric builds record `manual-checked`.
-  The explicit pre-UAPI `6c13a06` / 40796 lane retains its legacy path.
+- **Manager says root is unavailable / App Profile writes fail** — the manager's
+  UAPI does not match the kernel's (6). BakaSU: update the manager. SukiSU:
+  install **SukiSU Nova v3.0.0+**; the old SukiSU Ultra v4.x managers do not work.
 - **SukiSU: "Failed to grant Root!" until the manager is restarted** — fixed in
   v114 (early manager scan at post‑fs‑data). Update the kernel.
 - **SukiSU version customization unavailable** — use a fresh default-pair build
@@ -303,14 +259,12 @@ su -c 'dmesg | grep -E "scanning manager|Crowning manager"'
 - **SUSFS module "operation not supported" / `0x555e1`** — reinstall the SUSFS
   module after flashing; if you had a different one before, uninstall it, reboot,
   then install the correct one.
-- **RAM Expansion unavailable** — both lanes keep `CONFIG_ZRAM=m` and
-  `CONFIG_ZSMALLOC=m` so ColorOS can load its vendor HybridSwap modules.
-  Check `/sys/block/zram0/hybridswap_core_enable`, `/proc/swaps`, and
-  `persist.sys.oplus.nandswap.err`. Error `1004` means the required kernel
-  interface is missing. The stock driver controls runtime compression and
-  expansion size. New packages stop bundling the property-override module and
-  disable an existing `op13_ram_expansion_fix` when its directory is accessible
-  during flashing; if `/data` is unavailable, disable that module in the root manager.
+- **Custom recovery (e.g. AERA) hangs at the boot logo** — fixed in v112/v115:
+  ZRAM is a module again, like stock. AERA has no kernel of its own and boots on
+  the kernel in `boot`. Enter recovery from the bootloader menu when testing, so a
+  hang never leaves a "boot to recovery" flag behind.
+- **ZRAM** — check `/proc/swaps` and `/sys/block/zram0/comp_algorithm`; set LZ4
+  with X1 Kernel Manager if ColorOS chose something else.
 - **Bootloop** — restore `boot` / `init_boot`, return to the `stock_daily`
   profile and re‑introduce options one at a time.
 - **TEE / Soter attestation flagged by a detector** — expected on an unlocked
@@ -344,7 +298,7 @@ release lanes above use. See `docs/REVIEW.md`.
 
 [@cctv18](https://github.com/cctv18) ·
 [BakaSU](https://github.com/Baka-SU) ·
-[SukiSU‑Ultra](https://github.com/SukiSU-Ultra) ·
+[SukiSU‑Nova (formerly SukiSU‑Ultra)](https://github.com/SukiSU-Nova) ·
 [@simonpunk (SUSFS)](https://gitlab.com/simonpunk/susfs4ksu) ·
 [@osm0sis (AnyKernel3)](https://github.com/osm0sis) ·
 [@mrcxlinux](https://github.com/mrcxlinux) ·
@@ -360,3 +314,13 @@ upstream Linux kernel and SUSFS sources this project builds on. Build glue and
 workflows are covered by the same license. Bundled third‑party components
 (AnyKernel3, root solutions, CCTV18 patches) remain under their own upstream
 licenses — follow those where applicable.
+
+## Fork 构建分支兼容说明
+
+- `Build SukiSU_Ultra.yml` 保留本 Fork 的 Ultra builtin ce75122、v4.3 扩展回移、管理器版本选择和 KPM Image 补丁流程，默认搭配 SUSFS 3f6aae5。
+- `Build_SukiSU_Nova.yml` 独立提供上游 v115 的 Nova + SUSFS 2.4.0 流程；需要 Nova 管理器，不复用 Ultra 的 ABI 补丁或管理器版本选择。
+- `Build_ReSukiSU.yml` 同步上游 BakaSU v112、SUSFS 2.4.0 与 recovery/ZRAM 修复。
+- 两条新流程均保留本 Fork 的国行 PJZ110 内核后缀默认值；请按所用 ROM 核对。上游文档中的 Global 默认值不覆盖此 Fork 设置。
+- KSUN 按上游弃用，定制旧流程保存在 `docs/deprecated/Build_KSUN.fork.yml.deprecated`，不作为活动 workflow。
+
+编译及静态检查通过不代表已完成真机启动和固件适配测试。

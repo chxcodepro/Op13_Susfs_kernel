@@ -12,18 +12,25 @@ env:
   CCTV18_KERNEL_REF: oneplus/sm8750_b_16.0.0_oneplus_13_6.6.118
   CCTV18_TOOLCHAIN_RELEASE: LLVM-Clang18-r510928
   CCACHE_DIR: ${{ github.workspace }}/.ccache_op13_resukisu_cctv18
-  # v111 pins (reproducible build). Change deliberately, in pairs where noted.
-  CCTV18_ASSETS_REF: "21db9e7d547ca625bd5aa734fb5dfc8b94ea48ef"
+  # v112 pins (reproducible build). Change deliberately, in pairs where noted.
+  CCTV18_ASSETS_REF: "1f68e2c058416a79dcdc5f5052000d8b7d3e7d36"
   CCTV18_KERNEL_COMMIT: "2a4726b11594dd57d0779d2685fad5c81e5ed553"
-  # v111: who implements SELinux hiding. bakasu (default) = BakaSU's own
-  # selinux_hide with the KernelSU #3877 timing side-channel fix; SUSFS's
-  # SELinux-hide sections are not applied. susfs = apply them and let BakaSU
-  # use SUSFS's hooks (no #3877 fix -- this is why BakaSU blocks SUSFS builds).
-  OX_BAKASU_SELINUX_HIDE_OWNER: bakasu
+  # v112: who implements SELinux hiding.
+  #   susfs (default) = apply SUSFS v2.4.0's SELinux-hide sections in full; BakaSU
+  #     detects the manual hook and uses its dedicated SUSFS path (BakaSU 2b558ca,
+  #     2026-11-16, which also closes the avd-seqno detection point SUSFS leaves).
+  #     BakaSU removed its "wait for SUSFS" block for this, and it is exactly what
+  #     CCTV18's own 6.6.118 builder ships (BakaSU main + full SUSFS patch).
+  #   bakasu (legacy) = drop SUSFS's SELinux files and use BakaSU's auto hook.
+  #     Only valid with SUSFS <= v2.3.0 (3f6aae5); v2.4.0 spreads SELinux hiding
+  #     over 5 files incl. status.c, so dropping 3 of them cannot link.
+  OX_BAKASU_SELINUX_HIDE_OWNER: susfs
+  # v112: 1 = BakaSU module preinit as upstream; 0 = compiled off (see Integrate step).
+  OX_BAKASU_PREINIT: "1"
   # Flasher (AnyKernel3) branding -- matches the release template.
   OX_ROOT_DISPLAY_NAME: "BakaSU"
   OX_ROOT_CREDIT: "@Baka-SU"
-  RESUKISU_SETUP_REF: "d7260ca1e5c128061122924d0d48754e361e135c"
+  RESUKISU_SETUP_REF: "8f80c0678b562177ebd96ac7a5b5310e6a21cb72"
   AK3_REF: "020dfeccf9d7e962a48400fc94d3e451df92eead"
   CCACHE_MAXSIZE: 8G
 
@@ -37,10 +44,10 @@ on:
         options: [stock_daily, stock_plus, minimal_safe, debug_only]
         default: stock_daily
       resukisu_ref:
-        description: "BakaSU 源码分支或提交（Baka-SU/BakaSU；ReSukiSU 已更名，管理器包名 com.resukisu.resukisu 和签名密钥不变）。必须与 susfs_ref 配套：no_su 版本要求驱动提供 susfs_set_current_proc_no_su，SUSFS 包含 525c450 或后续提交。v111 默认 d7260ca 为 2026-10-14 的 BakaSU main。48fa4bb 通过 kernel/tools/susfs_compat.mk 阻止 SUSFS 构建，原因是其 SELinux 隐藏钩子缺少 KernelSU #3877 时序侧信道修复。本流程不应用这部分 SUSFS 补丁，改用 BakaSU 自身的 selinux_hide 后才解除限制；已验证相关对象和完整驱动编译及跨模块符号解析。此前已知可用配对：23a40c0 + SUSFS 383616f（v108）。"
+        description: "BakaSU ref (Baka-SU/BakaSU; formerly ReSukiSU, same manager package com.resukisu.resukisu). MUST BE PAIRED WITH susfs_ref. v112 DEFAULT 8f80c06 = BakaSU main 2026-12-02: UAPI 6, ksu_advance_original_types compat (keeps the selinux_hide side-channel fix effective for modules that call it), preinit-runner target-flag fix (needs a current BakaSU manager build), synced with SUSFS v2.4.0 (0799a67), dedicated SUSFS selinux_hide path (2b558ca), no SUSFS build gate any more. Previous: d7260ca + susfs 3f6aae5 (v111)."
         required: true
         type: string
-        default: "d7260ca1e5c128061122924d0d48754e361e135c"
+        default: "8f80c0678b562177ebd96ac7a5b5310e6a21cb72"
       kpm_enable:
         description: "KPM（KernelPatch Module）支持，ReSukiSU 默认关闭。已核对的固定提交没有内核端 KPM 实现，仅保留弃用的管理器/UAPI 枚举；勾选也不会生成 CONFIG_KPM=y，只会提示已请求但不存在 KPM。KPM 是 SukiSU Ultra 的功能，此流程请保持关闭。"
         required: true
@@ -58,10 +65,10 @@ on:
         options: ["On", "Off"]
         default: "On"
       susfs_ref:
-        description: "CCTV18 susfs4oki 提交（oki-android15-6.6）。v111 默认 3f6aae5 为 2026-10-15 的 SUSFS v2.3.0，已同步 KernelSU 0a1f3ff，包含 525c450 的 no_su 保护。保留 sus_path、sus_mount、sus_kstat、sus_map、uname/cmdline 伪装、open_redirect、kallsyms 隐藏和 AVC 日志伪装；仅将 security/selinux/hooks.c、selinuxfs.c、ss/services.c 的 SELinux 隐藏交给 BakaSU，见 OX_BAKASU_SELINUX_HIDE_OWNER。此前固定版本为 383616f，搭配 ReSukiSU 23a40c0（v108）。必须与驱动同代，否则会跳过所有应用和 shell 的 su 重定向。"
+        description: "CCTV18 susfs4oki ref (oki-android15-6.6). v112 DEFAULT c7f303f = SUSFS v2.4.0 (2026-11-15): priority-UID filter, sus_path UID filter, selinux_hide rebuilt on upstream KernelSU code. Rebased upstream onto 6.6.143 but verified to apply to the 6.6.118 source with only the known task_mmu.c reject. All SUSFS features kept, SELinux-hide included (see OX_BAKASU_SELINUX_HIDE_OWNER). MUST MATCH the driver generation. Previous: 3f6aae5 (v111)."
         required: true
         type: string
-        default: "3f6aae536724af0df3dfa15f932034d14a5dbc5c"
+        default: "c7f303f504b36d25b9a2e753edde7cd927f47e4f"
       susfs_patch_policy:
         description: "补丁失败策略：strict 遇到拒绝即失败；audited_cctv18 仅容许已知的 task_mmu 拒绝；native_cctv18 按 CCTV18 方式记录并继续。"
         required: true
@@ -75,7 +82,7 @@ on:
         options: [inline_susfs, resukisu_auto, tracepoint_test]
         default: inline_susfs
       kernel_suffix:
-        description: "内核版本后缀（LOCALVERSION），不要填写开头的横线。默认与 PJZ110_17.0.0.103 截图一致；对齐版本标识不等于完成固件适配。"
+        description: "Stock-like LOCALVERSION without leading dash (this is the real uname -r). v112 DEFAULT = ColorOS 17 GLOBAL stock (CPH2653_17.0.0.102 EX01, Google GKI build ab15863337): android15-8-gc4127a25dcf3-ab15863337-4k. ColorOS 17 CN (PJZ110_17.0.0.103) is android15-8-g9bc34d5b0c79-abogki537459655-4k. Match the uname -r of the ROM you run."
         required: false
         type: string
         default: "android15-8-g9bc34d5b0c79-abogki537459655-4k"
@@ -97,7 +104,7 @@ on:
         options: ["On", "Off"]
         default: "Off"
       zram_module:
-        description: "启用额外 LZ4/LZ4HC/ZSTD 配置。ZRAM/ZSMALLOC 保持模块化，兼容 ColorOS 原厂 HybridSwap；运行参数由系统或调优模块管理。"
+        description: "ZRAM layout. On (default) = stock module layout (ZRAM=m, ZSMALLOC=m) with LZ4 crypto built in; recovery-safe. v112: built-in ZRAM was removed because it makes custom recovery (AERA) hang at the boot logo."
         required: true
         type: choice
         options: ["On", "Off"]
@@ -139,7 +146,7 @@ on:
         options: ["Off", "On"]
         default: "Off"
       zram_comp:
-        description: "内核支持时优先使用的 ZRAM 压缩算法。"
+        description: "Preferred ZRAM compressor, shown in the flasher. Applied at runtime by ColorOS / X1 Kernel Manager (the firmware zram module owns the kernel default)."
         required: true
         type: choice
         options: [lz4, lzo-rle, zstd]
@@ -404,6 +411,22 @@ jobs:
           echo "KSU_TREE=$KSU_TREE" | tee -a "$GITHUB_ENV"
           echo "resukisu_tree=$KSU_TREE" >> "$GITHUB_OUTPUT"
 
+          # v112: BakaSU module-preinit switch (env OX_BAKASU_PREINIT, default 1 = upstream
+          # behaviour). The preinit runner replaces PID 1's `/system/bin/init
+          # selinux_setup` exec in every boot mode, recovery included; 0 compiles it off
+          # (ksu_preinit_enabled = false) for diagnosing custom-recovery boot hangs.
+          if [ "${OX_BAKASU_PREINIT:-1}" = "0" ]; then
+            pf="$KSU_TREE/kernel/preinit/preinit.c"
+            if grep -q '^static bool ksu_preinit_enabled = true;' "$pf"; then
+              sed -i 's/^static bool ksu_preinit_enabled = true;/static bool ksu_preinit_enabled = false;/' "$pf"
+              echo "preinit: compiled OFF (OX_BAKASU_PREINIT=0)" | tee "$GITHUB_WORKSPACE/_ox_debug/preinit.txt"
+            else
+              echo "::error::OX_BAKASU_PREINIT=0 but the preinit default was not found in $pf"; exit 1
+            fi
+          else
+            echo "preinit: upstream default (on)" | tee "$GITHUB_WORKSPACE/_ox_debug/preinit.txt"
+          fi
+
           if [ -d KernelSU/.git ]; then
             git -C KernelSU rev-parse HEAD | tee ../_ox_debug/resukisu_commit.txt || true
             git -C KernelSU status --short --branch | tee ../_ox_debug/resukisu_status.txt || true
@@ -499,6 +522,35 @@ jobs:
 
           cp -af susfs4ksu/kernel_patches/fs/. common/fs/
           cp -af susfs4ksu/kernel_patches/include/linux/. common/include/linux/
+
+          # ---- v112: SUSFS v2.4.0 log-macro repair (upstream bug, susfs 5000d11) ----
+          # fs/susfs.c defines SUSFS_LOGI_RL / SUSFS_LOGE_RL (rate-limited logging)
+          # only inside #ifdef CONFIG_KSU_SUSFS_ENABLE_LOG; the #else branch has no
+          # no-op versions. With logging OFF (our battery default) the build fails:
+          #   fs/susfs.c: call to undeclared function 'SUSFS_LOGI_RL'
+          # CCTV18's own builder enables logging, so it never hits this. The repair
+          # adds the missing no-op defines, exactly like the existing SUSFS_LOGI /
+          # SUSFS_LOGE ones. Guarded: no-op once upstream adds them.
+          python3 - common/fs/susfs.c <<'PY'
+          import re, sys
+          p = sys.argv[1]
+          s = open(p, encoding='utf-8').read()
+          m = re.search(r'#ifdef CONFIG_KSU_SUSFS_ENABLE_LOG\n(.*?)\n#else\n(.*?)\n#endif', s, re.S)
+          out = '../_ox_debug/susfs-logmacro-repair.txt'
+          if not m:
+              print('::error::SUSFS log-macro block not found in fs/susfs.c'); sys.exit(1)
+          missing = [n for n in ('SUSFS_LOGI_RL', 'SUSFS_LOGE_RL')
+                     if n in s and ('#define ' + n) not in m.group(2)]
+          if not missing:
+              open(out, 'w').write('susfs log-macro repair: not needed\n')
+              print('susfs log-macro repair: not needed')
+          else:
+              extra = ''.join('#define %s(fmt, ...) \n' % n for n in missing)
+              s = s[:m.end(2)] + '\n' + extra.rstrip('\n') + s[m.end(2):]
+              open(p, 'w', encoding='utf-8').write(s)
+              open(out, 'w').write('susfs log-macro repair: added no-op ' + ', '.join(missing) + '\n')
+              print('susfs log-macro repair: added no-op', ', '.join(missing))
+          PY
           cp -f "$SUSFS_PATCH" common/
 
           echo "==> Skipping 69_hide_stuff.patch for the first ReSukiSU stable lane"
@@ -627,33 +679,22 @@ jobs:
           fi
           echo "pairing: OK (susfs=$SUSFS_NEW driver=$DRV_NEW)" > "$GITHUB_WORKSPACE/_ox_debug/pairing.txt"
 
-          # ---- v111: BakaSU + CCTV18 SUSFS integration ----
-          # BakaSU main (48fa4bb, 2026-10-10) ends kernel/tools/susfs_compat.mk with
-          #     $(error Please wait susfs update.)
-          # Reason given upstream: SUSFS's SELinux-hide hooks have not picked up
-          # KernelSU #3877 (timing side-channel fix in selinux hide), and users
-          # running them got detected. CCTV18 SUSFS 3f6aae5 still replaces that
-          # logic with its own my_security_* path (no live-sidtab sync), so simply
-          # deleting the gate would bring the detection back.
-          #
-          # What v111 does instead (OX_BAKASU_SELINUX_HIDE_OWNER=bakasu, default):
-          #  1. SUSFS's SELinux-hide sections (security/selinux/hooks.c,
-          #     selinuxfs.c, ss/services.c) are NOT applied. Every other SUSFS
-          #     feature is applied unchanged (fs/*, avc.c log spoof, kallsyms,
-          #     uname, cmdline, input, reboot, sys, mm).
-          #  2. BakaSU's susfs_compat.mk then finds no manual SELinux-hide hook
-          #     and builds its OWN selinux_hide (runtime write_op patching, with
-          #     the #3877 fix) -- the path BakaSU ships for non-SUSFS kernels.
-          #  3. Only then is the gate removed. Its exact 3 lines are checked
-          #     first; if BakaSU changes the file, the build stops instead of
-          #     guessing. The file is marked assume-unchanged so the driver's
-          #     version string does not get a "-dirty" suffix.
-          # Sandbox-verified: SUSFS objects + full BakaSU driver compile, all
-          # cross-symbols resolve, BakaSU logs no "selinux_hide manual hook".
-          SEL_OWNER="${OX_BAKASU_SELINUX_HIDE_OWNER:-bakasu}"
+          # ---- v112: BakaSU + CCTV18 SUSFS integration ----
+          # Default (OX_BAKASU_SELINUX_HIDE_OWNER=susfs): the full SUSFS v2.4.0 patch
+          # is applied, SELinux-hide included. BakaSU's susfs_compat.mk finds
+          # ksu_selinux_hide_running in hooks.c and builds its SUSFS selinux_hide
+          # path (BakaSU 2b558ca). BakaSU main no longer has the "Please wait susfs
+          # update" gate; the gate-lift below stays only for older BakaSU refs.
+          # The Build step verifies which implementation actually got compiled.
+          # Legacy (=bakasu): v111 behaviour, valid only with SUSFS <= v2.3.0.
+          SEL_OWNER="${OX_BAKASU_SELINUX_HIDE_OWNER:-susfs}"
           SUSFS_PATCH_FILE="50_add_susfs_in_gki-${ANDROID_VERSION}-${KERNEL_VERSION}.patch"
           case "$SEL_OWNER" in
             bakasu)
+              if grep -q '^diff --git a/security/selinux/status.c' "$SUSFS_PATCH_FILE"; then
+                echo "::error::OX_BAKASU_SELINUX_HIDE_OWNER=bakasu only works with SUSFS <= v2.3.0. This SUSFS spreads SELinux hiding over 5 files (incl. status.c); use the default 'susfs'."
+                exit 1
+              fi
               python3 - "$SUSFS_PATCH_FILE" <<'PY'
           import re, sys
           path = sys.argv[1]
@@ -674,8 +715,7 @@ jobs:
                 | tee "$GITHUB_WORKSPACE/_ox_debug/selinux-hide-owner.txt"
               ;;
             susfs)
-              echo "::warning::OX_BAKASU_SELINUX_HIDE_OWNER=susfs: SUSFS SELinux-hide hooks applied. These lack KernelSU #3877 (timing side-channel fix); BakaSU blocks this combination upstream for that reason."
-              echo "selinux-hide owner: susfs (no #3877 fix)" | tee "$GITHUB_WORKSPACE/_ox_debug/selinux-hide-owner.txt"
+              echo "selinux-hide owner: susfs (full SUSFS SELinux-hide applied; BakaSU uses its SUSFS path)" | tee "$GITHUB_WORKSPACE/_ox_debug/selinux-hide-owner.txt"
               ;;
             *)
               echo "::error::OX_BAKASU_SELINUX_HIDE_OWNER must be 'bakasu' or 'susfs' (got '$SEL_OWNER')."
@@ -922,7 +962,7 @@ jobs:
           set_n() { scripts/config --file "$cfg" -d "$(cfg_sym "$1")" || true; }
           set_str() { scripts/config --file "$cfg" --set-str "$(cfg_sym "$1")" "$2" || true; }
 
-          echo "==> Applying v111 ReSukiSU daily-driver config profile: ${{ inputs.profile }}"
+          echo "==> Applying v112 BakaSU daily-driver config profile: ${{ inputs.profile }}"
           set_y CONFIG_KSU
 
           if [ "${{ inputs.kpm_enable }}" = "true" ]; then
@@ -990,7 +1030,8 @@ jobs:
               CONFIG_KSU_SUSFS_SPOOF_UNAME \
               CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
               CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
-              CONFIG_KSU_SUSFS_OPEN_REDIRECT; do
+              CONFIG_KSU_SUSFS_OPEN_REDIRECT \
+              CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER; do
               set_y "$opt"
             done
             # Battery/performance: SUSFS kernel logging is pure overhead on a daily
@@ -1015,6 +1056,15 @@ jobs:
             [ -n "$cur_lsm" ] || cur_lsm="landlock,lockdown,yama,loadpin,safesetid,selinux,smack,tomoyo,apparmor,bpf"
             case ",$cur_lsm," in *,baseband_guard,*) ;; *) cur_lsm="$cur_lsm,baseband_guard" ;; esac
             scripts/config --file "$cfg" --set-str LSM "$cur_lsm"
+            # v112: keep custom recovery flashable from Android. BBG's Kconfig
+            # defaults BBG_BLOCK_RECOVERY=y, which denies root writes to the
+            # recovery partition ("may cause failure when flashing custom recs in
+            # Android system"); every build since v113/v110 had it on, so e.g. AERA
+            # could not be (re)installed from Android on our kernel. Baseband /
+            # modem / persist protection is unchanged. boot/init_boot stay writable
+            # (BBG_BLOCK_BOOT=n) so kernels can still be flashed from Android.
+            set_n CONFIG_BBG_BLOCK_RECOVERY
+            set_n CONFIG_BBG_BLOCK_BOOT
           fi
           set_y CONFIG_TMPFS_XATTR
           set_y CONFIG_TMPFS_POSIX_ACL
@@ -1037,24 +1087,22 @@ jobs:
               ;;
           esac
 
-          set_m CONFIG_ZRAM
-          set_m CONFIG_ZSMALLOC
-
+          # v112: ZRAM stays a MODULE, exactly like stock GKI (CONFIG_ZRAM=m,
+          # CONFIG_ZSMALLOC=m). Building them in (=y, every release up to v111/v114)
+          # makes custom recovery (AERA) hang at the boot logo: recovery's first-stage
+          # init loads the firmware's zram.ko / zsmalloc.ko, the load fails against a
+          # kernel that already has them, and first-stage init treats a failed module
+          # load as fatal. Normal Android loads them later and tolerates the failure,
+          # which is why only recovery broke. Verified by bisect on device (DIAG-E).
+          # LZ4 stays available (CONFIG_CRYPTO_LZ4=y, as stock); the compressor is
+          # chosen at runtime (ColorOS / X1 Kernel Manager write comp_algorithm).
           if [ "${{ inputs.zram_module }}" = "On" ]; then
-            echo "==> Keeping vendor-compatible modular ZRAM with LZ4/LZ4HC/ZSTD support"
-            for opt in \
-              CONFIG_CRYPTO_LZ4 \
-              CONFIG_CRYPTO_LZ4HC \
-              CONFIG_CRYPTO_ZSTD \
-              CONFIG_LZ4_COMPRESS \
-              CONFIG_LZ4_DECOMPRESS \
-              CONFIG_ZSTD_COMPRESS \
-              CONFIG_ZSTD_DECOMPRESS; do
-              set_y "$opt"
-            done
-            set_y CONFIG_ZRAM_WRITEBACK
-            set_y CONFIG_ZRAM_MULTI_COMP
-            set_str CONFIG_ZRAM_DEF_COMP "${{ inputs.zram_comp }}"
+            echo "==> ZRAM: stock module layout (ZRAM=m, ZSMALLOC=m), LZ4 crypto built in"
+            set_m CONFIG_ZRAM
+            set_m CONFIG_ZSMALLOC
+            set_y CONFIG_CRYPTO_LZ4
+            set_y CONFIG_LZ4_COMPRESS
+            set_y CONFIG_LZ4_DECOMPRESS
           fi
 
           if [ "${{ inputs.proxy == 'On' }}" = "true" ]; then
@@ -1208,6 +1256,28 @@ jobs:
             echo "==> Note: KPM was requested but ReSukiSU has no kernel-side KPM (CONFIG_KPM absent by design). Continuing without KPM; this is expected on ReSukiSU."
           fi
 
+          # v112: Baseband Guard must not block recovery/boot partitions (custom recovery).
+          if grep -q '^CONFIG_BBG=y' out/.config; then
+            { grep -E '^(# )?CONFIG_BBG_BLOCK_(RECOVERY|BOOT)[= ]' out/.config || true; } | tee "$GITHUB_WORKSPACE/_ox_debug/bbg-config.txt"
+            if grep -qE '^CONFIG_BBG_BLOCK_(RECOVERY|BOOT)=y' out/.config; then
+              echo "::error::Baseband Guard would block recovery/boot partition writes (custom recovery / kernel flashing from Android)."
+              exit 1
+            fi
+          fi
+
+          # v112: ZRAM must stay modular (custom recovery boot), LZ4 crypto must be built in.
+          {
+            grep -E '^(# )?CONFIG_(ZRAM|ZSMALLOC|CRYPTO_LZ4)[= ]' out/.config || true
+          } | tee "$GITHUB_WORKSPACE/_ox_debug/zram-config.txt"
+          if grep -qE '^CONFIG_(ZRAM|ZSMALLOC)=y' out/.config; then
+            echo "::error::ZRAM/ZSMALLOC are built in (=y). This breaks custom recovery (AERA hangs at the logo). Keep them =m like stock."
+            exit 1
+          fi
+          if ! grep -q '^CONFIG_CRYPTO_LZ4=y' out/.config; then
+            echo "::error::CONFIG_CRYPTO_LZ4 is not built in; LZ4 ZRAM would be unavailable."
+            exit 1
+          fi
+
           echo "==> Final config scan"
           grep -E 'CONFIG_KSU|CONFIG_KPM|CONFIG_KALLSYMS|CONFIG_LOCALVERSION|CONFIG_TCP_CONG_BBR|CONFIG_DEFAULT_BBR|CONFIG_IP_SET|CONFIG_NTSYNC|CONFIG_LTO|CONFIG_CC_OPTIMIZE|CONFIG_NETFILTER_XT_TARGET_HL|CONFIG_ADIOS|CONFIG_BBG|CONFIG_BASEBAND|CONFIG_ZRAM|CONFIG_ZSMALLOC|CONFIG_CRYPTO_LZ4|CONFIG_LZ4|CONFIG_ZSTD' out/.config | tee "$GITHUB_WORKSPACE/_ox_debug/config-scan.txt" || true
 
@@ -1222,7 +1292,8 @@ jobs:
             for s in CONFIG_KSU_SUSFS CONFIG_KSU_SUSFS_SUS_PATH CONFIG_KSU_SUSFS_SUS_MOUNT \
                      CONFIG_KSU_SUSFS_SUS_KSTAT CONFIG_KSU_SUSFS_SUS_MAP \
                      CONFIG_KSU_SUSFS_SPOOF_UNAME CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
-                     CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS CONFIG_KSU_SUSFS_OPEN_REDIRECT; do
+                     CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS CONFIG_KSU_SUSFS_OPEN_REDIRECT \
+                     CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER; do
               if grep -q "^${s}=y" out/.config; then
                 echo "  OK       ${s}=y"
               else
@@ -1272,8 +1343,12 @@ jobs:
             sel_impl="bakasu-own"
           fi
           echo "selinux_hide implementation in this Image: $sel_impl" | tee -a "$GITHUB_WORKSPACE/_ox_debug/selinux-hide-owner.txt"
-          if [ "${OX_BAKASU_SELINUX_HIDE_OWNER:-bakasu}" = "bakasu" ] && [ "$sel_impl" != "bakasu-own" ]; then
+          if [ "${OX_BAKASU_SELINUX_HIDE_OWNER:-susfs}" = "bakasu" ] && [ "$sel_impl" != "bakasu-own" ]; then
             echo "::error::Expected BakaSU's own selinux_hide, but the build used SUSFS's manual hook. The SUSFS SELinux-hide filter did not take effect."
+            exit 1
+          fi
+          if [ "${OX_BAKASU_SELINUX_HIDE_OWNER:-susfs}" = "susfs" ] && [ "$sel_impl" != "susfs-hooks" ] && [ "${{ inputs.SUSFS }}" = "On" ]; then
+            echo "::error::Expected BakaSU to use SUSFS's SELinux-hide hook, but BakaSU did not detect it (no 'selinux_hide manual hook found' in the build log)."
             exit 1
           fi
 
@@ -1284,8 +1359,8 @@ jobs:
             exit 1
           fi
 
-          cp -f "$image" "$GITHUB_WORKSPACE/artifacts/Image_OP13_ReSukiSU_CCTV18_inline_stocklike_v111"
-          sha256sum "$GITHUB_WORKSPACE/artifacts/Image_OP13_ReSukiSU_CCTV18_inline_stocklike_v111" | tee "$GITHUB_WORKSPACE/artifacts/Image_OP13_ReSukiSU_CCTV18_inline_stocklike_v111.sha256"
+          cp -f "$image" "$GITHUB_WORKSPACE/artifacts/Image_OP13_ReSukiSU_CCTV18_inline_stocklike_v112"
+          sha256sum "$GITHUB_WORKSPACE/artifacts/Image_OP13_ReSukiSU_CCTV18_inline_stocklike_v112" | tee "$GITHUB_WORKSPACE/artifacts/Image_OP13_ReSukiSU_CCTV18_inline_stocklike_v112.sha256"
 
           uts="unknown"
           if [ -f out/include/generated/utsrelease.h ]; then
@@ -1307,6 +1382,43 @@ jobs:
           git -C ak3_work fetch -q --depth=1 origin "${AK3_REF}" && git -C ak3_work checkout -q FETCH_HEAD || \
             echo "::warning::Could not pin AnyKernel3 to ${AK3_REF}; using master HEAD."
           git -C ak3_work rev-parse HEAD | tee "$GITHUB_WORKSPACE/_ox_debug/anykernel3_commit.txt"
+          # ---- v112: 64-bit AnyKernel3 tools (Snapdragon 8 Elite is AArch64-only) ----
+          # osm0sis/AnyKernel3 ships 32-bit ARM busybox/magiskboot. The 8 Elite has
+          # no AArch32 support, so they cannot run on the OnePlus 13 and a flasher
+          # that uses the zip's own tools aborts with "Busybox setup failed".
+          # Keep the pinned osm0sis scripts (known-good) and replace ONLY the tool
+          # binaries with the ARM64 set CCTV18 ships for these devices (Magisk
+          # busybox 1.36.1.1 + magiskboot etc.), pinned to an exact commit. The
+          # build fails if any tool is not AArch64.
+          AK3_TOOLS_REPO="https://github.com/cctv18/AnyKernel3"
+          AK3_TOOLS_REF="091ee586e1a5d5c1c1c957d48fe7c61638d04dc4"
+          rm -rf ak3_tools64 && mkdir -p ak3_tools64
+          git -C ak3_tools64 init -q
+          git -C ak3_tools64 remote add origin "$AK3_TOOLS_REPO"
+          git -C ak3_tools64 fetch -q --depth=1 origin "$AK3_TOOLS_REF"
+          git -C ak3_tools64 checkout -q FETCH_HEAD
+          for t in busybox magiskboot magiskpolicy fec httools_static lptools_static snapshotupdater_static; do
+            [ -f "ak3_tools64/tools/$t" ] || { echo "::error::64-bit AK3 tool $t missing from $AK3_TOOLS_REPO@$AK3_TOOLS_REF"; exit 1; }
+            cp -f "ak3_tools64/tools/$t" "ak3_work/tools/$t"
+            chmod 755 "ak3_work/tools/$t"
+          done
+          rm -rf ak3_tools64
+          {
+            echo "AK3 scripts: osm0sis/AnyKernel3 @ $(git -C ak3_work rev-parse HEAD)"
+            echo "AK3 tools:   $AK3_TOOLS_REPO @ $AK3_TOOLS_REF (ARM64)"
+            for t in ak3_work/tools/*; do
+              case "$(head -c4 "$t" | od -An -c | tr -d ' ')" in
+                *177ELF*) printf '%s  %s\n' "$(file -b "$t" | cut -d, -f1-2)" "$(sha256sum "$t" | cut -c1-16)  $t" ;;
+              esac
+            done
+          } | tee "$GITHUB_WORKSPACE/_ox_debug/ak3-tools.txt"
+          bad=0
+          for t in ak3_work/tools/*; do
+            if head -c4 "$t" | grep -q "ELF"; then
+              file -b "$t" | grep -q "ARM aarch64" || { echo "::error::AK3 tool $t is not AArch64: $(file -b "$t")"; bad=1; }
+            fi
+          done
+          [ "$bad" = 0 ] || exit 1
           # --- AK3 naming-convention guard (v111) ---
           # AK3 renamed its anykernel.sh settings to UPPERCASE. We write both
           # spellings, but if upstream ever changes convention AGAIN this guard
@@ -1320,7 +1432,7 @@ jobs:
             echo "::warning::Could not detect AK3 boot-partition variable convention in ak3-core.sh. Flashing may fail; inspect _ox_debug/anykernel3_commit.txt."
           fi
           rm -rf ak3_work/.git ak3_work/.github ak3_work/README.md || true
-          cp -f artifacts/Image_OP13_ReSukiSU_CCTV18_inline_stocklike_v111 ak3_work/Image
+          cp -f artifacts/Image_OP13_ReSukiSU_CCTV18_inline_stocklike_v112 ak3_work/Image
 
           cat > ak3_work/anykernel.sh <<'AK3'
           ### AnyKernel3 Ramdisk Mod Script
@@ -1459,7 +1571,7 @@ jobs:
           chmod 0755 ak3_work/anykernel.sh
 
           cat > ak3_work/OX_CCTV18_CLEAN_BUILD_INFO.txt <<EOF
-          OX1D3X3 OP13 BakaSU + CCTV18 INLINE SUSFS v111
+          OX1D3X3 OP13 BakaSU + CCTV18 INLINE SUSFS v112
           Device: OnePlus 13 / sun / PJZ110
           Kernel source: cctv18/android_kernel_common_oneplus_sm8750 @ ${{ env.CCTV18_KERNEL_REF }}
           Build assets: cctv18/oppo_oplus_realme_sm8750
@@ -1478,7 +1590,7 @@ jobs:
           EOF
           sed -i 's/^          //' ak3_work/OX_CCTV18_CLEAN_BUILD_INFO.txt
 
-          zip_name="AK3_OP13_ReSukiSU_CCTV18_inline_stocklike_v111_${{ github.run_number }}_FLASH_THIS.zip"
+          zip_name="AK3_OP13_ReSukiSU_CCTV18_inline_stocklike_v112_${{ github.run_number }}_FLASH_THIS.zip"
           ( cd ak3_work && zip -r9 "../artifacts/$zip_name" . >/dev/null )
           sha256sum "artifacts/$zip_name" | tee "artifacts/$zip_name.sha256"
 
@@ -1545,7 +1657,7 @@ jobs:
 
           if [ -f "$GITHUB_STEP_SUMMARY" ]; then
             {
-              echo "# OP13 BakaSU (ReSukiSU) + CCTV18 Inline StockLike Daily v111"
+              echo "# OP13 BakaSU (ReSukiSU) + CCTV18 Inline StockLike Daily v112"
               echo ""
               echo "## Verdict"
               echo "- Main flashable zip uses fixed AnyKernel3 OP13 boot detection."
@@ -1562,7 +1674,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: OP13-RESUKISU-CCTV18-INLINE-STOCKLIKE-v111-${{ github.run_number }}
+          name: OP13-RESUKISU-CCTV18-INLINE-STOCKLIKE-v112-${{ github.run_number }}
           path: |
             artifacts/**
             _ox_debug/**
@@ -1575,11 +1687,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [ ! -s artifacts/Image_OP13_ReSukiSU_CCTV18_inline_stocklike_v111 ]; then
-            echo "::error::Build failed before producing Image. Download OP13-RESUKISU-CCTV18-INLINE-STOCKLIKE-v111 debug artifact."
+          if [ ! -s artifacts/Image_OP13_ReSukiSU_CCTV18_inline_stocklike_v112 ]; then
+            echo "::error::Build failed before producing Image. Download OP13-RESUKISU-CCTV18-INLINE-STOCKLIKE-v112 debug artifact."
             exit 1
           fi
-          if [ "true" = "true" ] && ! ls artifacts/AK3_OP13_ReSukiSU_CCTV18_inline_stocklike_v111_*_FLASH_THIS.zip >/dev/null 2>&1; then
+          if [ "true" = "true" ] && ! ls artifacts/AK3_OP13_ReSukiSU_CCTV18_inline_stocklike_v112_*_FLASH_THIS.zip >/dev/null 2>&1; then
             echo "::error::Image built but AnyKernel3 flashable ZIP was not produced."
             exit 1
           fi
