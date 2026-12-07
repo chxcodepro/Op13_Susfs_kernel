@@ -324,3 +324,10 @@ licenses — follow those where applicable.
 - KSUN 按上游弃用，定制旧流程保存在 `docs/deprecated/Build_KSUN.fork.yml.deprecated`，不作为活动 workflow。
 
 编译及静态检查通过不代表已完成真机启动和固件适配测试。
+
+### 同步分支回归修复
+
+- Ultra 使用固定版本的 ARM64 AnyKernel3 工具，关闭 BBG 对 boot/recovery 的写入拦截。
+- Nova 的 KPM 工具和载荷从 `SukiSU-Nova/SukiSU_KernelPatch_patch@1c5b608916357ac86a94cc736e235db1fac4a29d` 构建。先核对驱动与载荷的 ABI 和全部协议标识，再修补最终 Image；不使用仍为 ABI v1 的 0.14.0 发行载荷。
+- Nova 恢复 `adios=Off`，不再附带或重新启用 `op13_ram_expansion_fix`，仅禁用已有旧模块，保留其目录。
+- 两条流程在打包后检查 ARM64 工具、ZRAM 模块布局、BBG、ADIOS、KPM 补丁记录和包内 Image 一致性；检查失败即停止。

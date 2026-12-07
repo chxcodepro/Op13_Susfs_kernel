@@ -9,10 +9,12 @@ on:
     paths:
       - ".github/workflows/**"
       - "action.yml"
+      - ".github/scripts/**"
   pull_request:
     paths:
       - ".github/workflows/**"
       - "action.yml"
+      - ".github/scripts/**"
   workflow_dispatch:
 
 permissions:
@@ -24,6 +26,11 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+
+      - name: Kernel packaging and compatibility regression tests
+        run: |
+          mkdir -p .cache/tmp
+          TMPDIR="$PWD/.cache/tmp" python3 -B -m unittest discover -s .github/scripts -p 'test_*.py' -v
 
       - name: actionlint (core checks only)
         env:

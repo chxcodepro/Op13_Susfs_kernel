@@ -5,6 +5,8 @@ on:
     paths:
       - .github/workflows/Build_SukiSU_Nova.yml
       - .github/workflows/verify-nova.yml
+      - .github/scripts/verify_kpm_protocol.py
+      - .github/scripts/verify_kernel_package.py
 permissions:
   contents: read
   actions: read
