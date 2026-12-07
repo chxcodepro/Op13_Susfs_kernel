@@ -25,6 +25,80 @@ env:
   CCACHE_MAXSIZE: 8G
 
 on:
+  workflow_call:
+    inputs:
+      profile:
+        type: string
+        default: "stock_daily"
+      sukisu_ref:
+        type: string
+        default: "4bec532dd447e2852aa8932afa768255350c103a"
+      kpm_enable:
+        type: boolean
+        default: true
+      multi_manager_support:
+        type: boolean
+        default: true
+      SUSFS:
+        type: string
+        default: "On"
+      susfs_ref:
+        type: string
+        default: "c7f303f504b36d25b9a2e753edde7cd927f47e4f"
+      susfs_patch_policy:
+        type: string
+        default: "audited_cctv18"
+      hook_mode:
+        type: string
+        default: "inline_susfs"
+      kernel_suffix:
+        type: string
+        default: "android15-8-g9bc34d5b0c79-abogki537459655-4k"
+      kernel_name:
+        type: string
+        default: "PJZ110 | SukiSU Nova [Inline StockLike] + CCTV18 SUSFS (OP-OX)"
+      optimise:
+        type: string
+        default: "O2"
+      lz4_zram_patch:
+        type: string
+        default: "Off"
+      zram_module:
+        type: string
+        default: "On"
+      bbg:
+        type: string
+        default: "On"
+      bbr:
+        type: string
+        default: "On"
+      adios:
+        type: string
+        default: "On"
+      rekernel:
+        type: string
+        default: "On"
+      proxy:
+        type: string
+        default: "On"
+      fengchi:
+        type: string
+        default: "Off"
+      zram_comp:
+        type: string
+        default: "lz4"
+      clean_ccache:
+        type: boolean
+        default: false
+      BUILD_TIME:
+        type: string
+        default: "F"
+      BUILD_USER:
+        type: string
+        default: "kleaf"
+      BUILD_HOST:
+        type: string
+        default: "build-host"
   workflow_dispatch:
     inputs:
       profile:
@@ -162,7 +236,7 @@ on:
         type: string
         default: "build-host"
 concurrency:
-  group: op13-sukisu-cctv18-inline-${{ github.ref }}
+  group: op13-nova-cctv18-inline-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:

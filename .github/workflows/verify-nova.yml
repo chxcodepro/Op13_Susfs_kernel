@@ -1,0 +1,13 @@
+name: Verify Nova upstream merge
+on:
+  push:
+    branches: [sync/upstream-2026-12-07]
+    paths:
+      - .github/workflows/Build_SukiSU_Nova.yml
+      - .github/workflows/verify-nova.yml
+permissions:
+  contents: read
+  actions: read
+jobs:
+  nova:
+    uses: ./.github/workflows/Build_SukiSU_Nova.yml
