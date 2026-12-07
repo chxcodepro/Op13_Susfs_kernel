@@ -1,11 +1,13 @@
 import hashlib
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 from pathlib import Path
 
 from verify_kernel_package import verify
 from verify_kpm_protocol import verify as verify_protocol
+import verify_sukisu_uapi as uapi
 
 
 class PackageTests(unittest.TestCase):
@@ -75,6 +77,25 @@ class PackageTests(unittest.TestCase):
 
 
 class ProtocolTests(unittest.TestCase):
+    def test_archived_ultra_contract_still_checks_driver_without_missing_release_tags(self):
+        root = Path(__file__).resolve().parents[2]
+        contract = root / ".github/compat/sukisu-ultra-v4.3.json"
+        with tempfile.TemporaryDirectory(dir=root/".cache") as folder:
+            kernel = Path(folder)
+            (kernel/"include/uapi").mkdir(parents=True)
+            (kernel/"include/uapi/supercall.h").write_text("#define KERNEL_SU_UAPI_VERSION 6\n")
+            extension = kernel/"include/uapi/extension.h"
+            extension.write_text("#define KSU_EXTENSION_API_VERSION 2\n enum { KSU_EXTENSION_VERSION_SPOOF = 5 };\n")
+            with patch.object(uapi, "github_json", side_effect=AssertionError("No live lookup for archived contract")):
+                result = uapi.verify(kernel, manager_version="41150", archived_contract=contract)
+                self.assertEqual(result["mode"], "archived-contract-checked")
+                self.assertEqual(result["manager_uapi"], 6)
+                with self.assertRaisesRegex(ValueError, "explicitly recorded"):
+                    uapi.verify(kernel, manager_version="35000", archived_contract=contract)
+                extension.unlink()
+                with self.assertRaisesRegex(ValueError, "extension mismatch"):
+                    uapi.verify(kernel, manager_version="41150", archived_contract=contract)
+
     def test_rejects_v1_payload_even_if_its_comment_says_v2(self):
         cache = Path(__file__).resolve().parents[2] / ".cache"
         cache.mkdir(exist_ok=True)

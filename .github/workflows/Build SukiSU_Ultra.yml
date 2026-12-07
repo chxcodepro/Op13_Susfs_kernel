@@ -48,7 +48,7 @@ on:
           - "40994"
           - "40900"
           - "40796"
-        default: "auto"
+        default: "41150"
       kpm_enable:
         description: "启用 SukiSU KPM：编译 CONFIG_KPM，并用固定版本的官方 KernelPatch 工具为最终 Image 注入补丁。不附带 KPM 模块。"
         required: true
@@ -587,6 +587,10 @@ jobs:
               "$api_url" -o "$release_json"
 
             release_tag="$(jq -r '.tag_name // empty' "$release_json")"
+            if jq -e '.assets[]? | select(.name | startswith("SukiSU_Nova_"))' "$release_json" >/dev/null; then
+              echo "::error::Upstream latest is Nova. Use the audited Ultra Manager 41150/41140 pairing or the separate Nova workflow."
+              exit 1
+            fi
             if [ -z "$release_tag" ] || [ "$release_tag" = "null" ]; then
               echo "::error::Latest SukiSU release did not provide tag_name."
               exit 1
@@ -656,6 +660,8 @@ jobs:
           manager_args=()
           if [ -n "$release_tag" ]; then
             manager_args=(--manager-tag "$release_tag")
+          elif [[ "$selected_ref" = ce75122* ]] && { [ "$driver_version" = "41150" ] || [ "$driver_version" = "41140" ]; }; then
+            manager_args=(--manager-version "$driver_version" --archived-manager-contract "$GITHUB_WORKSPACE/.github/compat/sukisu-ultra-v4.3.json")
           elif [ "$driver_version" = "40796" ] && [[ "$selected_ref" = 6c13a06* ]]; then
             echo "Using the explicit pre-UAPI 6c13a06/40796 compatibility path."
           else

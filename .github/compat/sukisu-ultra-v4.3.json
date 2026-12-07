@@ -1,0 +1,8 @@
+{
+  "description": "Historical Ultra contract recorded before the upstream repository/tag migration; not a Nova Manager contract.",
+  "evidence": "docs/SUKISU_v4.3_ADAPTATION.md",
+  "verified_build": "https://github.com/chxcodepro/Op13_Susfs_kernel/actions/runs/42472248698",
+  "kernel_uapi": 6,
+  "extensions": {"api": 2, "version_spoof": true},
+  "versions": {"41150": "v4.3.0-r2", "41140": "v4.3.0-r1"}
+}

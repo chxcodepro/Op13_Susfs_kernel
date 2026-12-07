@@ -109,20 +109,26 @@ def driver_extensions(kernel_dir):
     return extension_contract("")
 
 
-def verify(kernel_dir, tag="", manager_version=""):
+def verify(kernel_dir, tag="", manager_version="", archived_contract=None):
     if tag and manager_version:
         raise ValueError("Choose either a Manager tag or versionCode")
-    if manager_version:
+    contract = None
+    if archived_contract:
+        contract = json.loads(archived_contract.read_text(encoding="utf-8"))
+        if tag or manager_version not in contract["versions"]:
+            raise ValueError("Archived contract requires an explicitly recorded Ultra Manager version")
+        tag = contract["versions"][manager_version]
+    elif manager_version:
         tag = manager_tag_for_version(manager_version)
     actual = driver_uapi(kernel_dir, allow_legacy=not tag)
-    expected = manager_uapi(tag) if tag else None
+    expected = contract["kernel_uapi"] if contract else manager_uapi(tag) if tag else None
     if expected is not None and actual != expected:
         raise ValueError(
             f"SukiSU UAPI mismatch: driver={actual}, Manager {tag}={expected}. "
             "Select a compatible driver/SUSFS pair; changing KSU_VERSION is not an interface upgrade."
         )
     extensions = driver_extensions(kernel_dir) if tag else {"api": None, "version_spoof": False}
-    required = manager_extensions(tag) if tag else None
+    required = contract["extensions"] if contract else manager_extensions(tag) if tag else None
     if required and required["version_spoof"] and not extensions["version_spoof"]:
         raise ValueError(
             f"SukiSU extension mismatch: driver={extensions}, Manager {tag}={required}. "
@@ -136,7 +142,8 @@ def verify(kernel_dir, tag="", manager_version=""):
         "kernel_extension_api": extensions["api"],
         "manager_extension_api": required["api"] if required else None,
         "kernel_version_spoof": extensions["version_spoof"],
-        "mode": "manual-checked" if manager_version else "auto" if tag else "manual-unchecked",
+        "mode": "archived-contract-checked" if contract else "manual-checked" if manager_version else "auto" if tag else "manual-unchecked",
+        "contract_evidence": contract.get("evidence") if contract else None,
     }
 
 
@@ -146,9 +153,10 @@ def main():
     manager = parser.add_mutually_exclusive_group()
     manager.add_argument("--manager-tag", default="")
     manager.add_argument("--manager-version", default="")
+    parser.add_argument("--archived-manager-contract", type=Path)
     args = parser.parse_args()
     try:
-        result = verify(args.kernel_dir.resolve(), args.manager_tag, args.manager_version)
+        result = verify(args.kernel_dir.resolve(), args.manager_tag, args.manager_version, args.archived_manager_contract)
     except (OSError, ValueError, KeyError) as error:
         print(f"SukiSU compatibility check failed: {error}", file=sys.stderr)
         return 1

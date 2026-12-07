@@ -677,7 +677,8 @@ jobs:
           python3 .github/scripts/verify_kpm_protocol.py \
             kernel_workspace/KernelSU/kernel/extension/kpm/bridge.h \
             "$kp/kernel/patch/sukisu/supercall.h" | tee _ox_debug/kpm-protocol.json
-          make -C "$kp/kernel" -j"$(nproc --all)" TARGET_COMPILE=aarch64-linux-gnu- kpimg
+          make -C "$kp/kernel" -j"$(nproc --all)" TARGET_COMPILE=aarch64-linux-gnu- \
+            CC="aarch64-linux-gnu-gcc -fno-stack-protector -fno-pic -fno-pie -mno-outline-atomics" kpimg
           make -C "$kp/tools" -j"$(nproc --all)"
           test -s "$kp/kernel/kpimg"
           test -x "$kp/tools/kptools"

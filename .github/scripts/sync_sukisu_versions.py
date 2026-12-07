@@ -18,6 +18,8 @@ def release_version(release):
     if not release.get("tag_name"):
         raise ValueError("Release has no tag_name")
     names = [asset.get("name", "") for asset in release.get("assets", [])]
+    if any(name.startswith("SukiSU_Nova_") for name in names):
+        raise ValueError("Nova Manager releases cannot update the legacy Ultra version contract")
     apks = [name for name in names if re.search(r"\.apk$", name, re.I)]
     preferred = [name for name in apks if re.match(r"^SukiSU_", name, re.I)]
     apks = preferred or apks

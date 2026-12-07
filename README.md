@@ -331,3 +331,4 @@ licenses — follow those where applicable.
 - Nova 的 KPM 工具和载荷从 `SukiSU-Nova/SukiSU_KernelPatch_patch@1c5b608916357ac86a94cc736e235db1fac4a29d` 构建。先核对驱动与载荷的 ABI 和全部协议标识，再修补最终 Image；不使用仍为 ABI v1 的 0.14.0 发行载荷。
 - Nova 恢复 `adios=Off`，不再附带或重新启用 `op13_ram_expansion_fix`，仅禁用已有旧模块，保留其目录。
 - 两条流程在打包后检查 ARM64 工具、ZRAM 模块布局、BBG、ADIOS、KPM 补丁记录和包内 Image 一致性；检查失败即停止。
+- 上游迁移后旧 Ultra 发行标签已不可查询，`latest` 指向 Nova。Ultra 默认固定为原配对 `41150`；`41150/41140 + ce75122` 使用已记录于适配报告和成功构建中的历史 UAPI 6 / 扩展 ABI 2 契约检查，不冒充实时查询结果。`auto` 不接受 Nova 发行包，版本同步也不会把 Nova 版本号写入 Ultra 下拉列表。

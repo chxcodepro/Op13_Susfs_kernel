@@ -30,6 +30,7 @@ class ReleaseVersionTests(unittest.TestCase):
             release("SukiSU_40994-release.apk", draft=True),
             release("SukiSU_40994-release.apk", prerelease=True),
             release("source.zip"),
+            release("SukiSU_Nova_v3.0.0_35000-arm64-v8a-release.apk"),
             release("SukiSU_00000-release.apk"),
             {"assets": [{"name": "SukiSU_40994-release.apk"}]},
         ]:
@@ -48,7 +49,7 @@ class DropdownTests(unittest.TestCase):
         self.assertIn('          - "40994"', updated)
         self.assertIn('          - "40900"', updated)
         self.assertIn('          - "40796"', updated)
-        self.assertIn('        default: "auto"', updated)
+        self.assertIn('        default: "41150"', updated)
         self.assertIn("当前已同步：41050", updated)
         self.assertIn("auto/手动版本均校验接口", updated)
         self.assertNotIn("latest synced:", updated)
