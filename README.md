@@ -325,6 +325,11 @@ licenses — follow those where applicable.
 
 编译及静态检查通过不代表已完成真机启动和固件适配测试。
 
+### 2026-12-18 同步（上游 17c9615）
+
+- 三条活动流程（Ultra、Nova、BakaSU）都补回原厂 GKI 有、OnePlus 源码缺的 vendor hook `android_vh_mm_get_zone_mark`。ColorOS 17.0.1.202 起的 `oplus_bsp_zram_opt` 依赖它：缺了这个符号，Android 里该 ZRAM 优化模块会静默加载失败，AERA 也会卡在开机画面。构建后若内核里没有这个符号，流程直接失败（`_ox_debug/vendor-hooks.txt`）。
+- 扩展内存（HybridSwap）修复保持不变并统一到三条流程：无论 `zram_module` 开关，ZRAM/ZSMALLOC 都编成模块，最终配置不是 `=m` 就停止；不附带 `op13_ram_expansion_fix`，刷机时只禁用已有的旧模块。
+
 ### 同步分支回归修复
 
 - Ultra 使用固定版本的 ARM64 AnyKernel3 工具，关闭 BBG 对 boot/recovery 的写入拦截。
