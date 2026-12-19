@@ -21,6 +21,10 @@ env:
   OX_ROOT_DISPLAY_NAME: "SukiSU Nova"
   OX_ROOT_CREDIT: "@SukiSU-Nova"
   SUKISU_SETUP_REF: "4bec532dd447e2852aa8932afa768255350c103a"
+  # Latest official Nova Manager whose UAPI/extension contract matches
+  # SUKISU_SETUP_REF. Written daily by sync-sukisu-versions.yml; keep both lines.
+  NOVA_MANAGER_TAG: "v3.0.0"
+  NOVA_MANAGER_VERSION: "35000"
   NOVA_KP_REF: "1c5b608916357ac86a94cc736e235db1fac4a29d"
   AK3_REF: "020dfeccf9d7e962a48400fc94d3e451df92eead"
   CCACHE_MAXSIZE: 8G
@@ -1652,7 +1656,7 @@ jobs:
           else
             REPORTED_VER="unknown (VERSION_BASE/OFFSET not found)"
           fi
-          echo "==> SukiSU Nova driver version: $REPORTED_VER (GITHUB_COMMITS=$SUKISU_VERSION_COMMITS). Manager: SukiSU Nova v3.0.0+ (com.sukisu.nova), UAPI 6." | tee "$GITHUB_WORKSPACE/_ox_debug/sukisu-version.txt"
+          echo "==> SukiSU Nova driver version: $REPORTED_VER (GITHUB_COMMITS=$SUKISU_VERSION_COMMITS). Manager: SukiSU Nova ${NOVA_MANAGER_TAG}+ (${NOVA_MANAGER_VERSION}, com.sukisu.nova), UAPI 6." | tee "$GITHUB_WORKSPACE/_ox_debug/sukisu-version.txt"
           MAKE_ARGS+=("GITHUB_COMMITS=$SUKISU_VERSION_COMMITS")
 
           make -j"$(nproc --all)" "${MAKE_ARGS[@]}" Image 2>&1 | tee "$GITHUB_WORKSPACE/_ox_debug/build.log"
@@ -2024,11 +2028,27 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p _ox_debug artifacts
+          built_suki="$(head -n1 _ox_debug/sukisu_commit.txt 2>/dev/null || true)"
+          case "$built_suki" in
+            "$SUKISU_SETUP_REF")
+              manager_pairing="SukiSU Nova ${NOVA_MANAGER_TAG} (${NOVA_MANAGER_VERSION}) or newer with the same UAPI; checked by the daily sync"
+              manager_pairing_zh="SukiSU Nova ${NOVA_MANAGER_TAG}（${NOVA_MANAGER_VERSION}），接口已由每日同步核对"
+              ;;
+            "")
+              manager_pairing="SukiSU source commit unknown; not checked against Nova ${NOVA_MANAGER_TAG}"
+              manager_pairing_zh="没拿到 SukiSU 源码提交，未与 Nova ${NOVA_MANAGER_TAG} 核对接口"
+              ;;
+            *)
+              manager_pairing="custom SukiSU ref ${built_suki}; not checked against Nova ${NOVA_MANAGER_TAG}"
+              manager_pairing_zh="自定义 SukiSU 源码 ${built_suki:0:7}，未与 Nova ${NOVA_MANAGER_TAG} 核对接口"
+              ;;
+          esac
           {
             echo "Workflow: OP13 SukiSU Nova"
             echo "Profile: ${{ inputs.profile }}"
             echo "SukiSU Nova requested ref: ${{ inputs.sukisu_ref }}"
             echo "SukiSU Nova selected ref: ${SUKISU_SELECTED_REF:-unknown}"
+            echo "Manager pairing: $manager_pairing"
             echo "SUSFS enabled: ${{ inputs.SUSFS }}"
             echo "SUSFS ref: ${{ inputs.susfs_ref }}"
             echo "SUSFS patch policy: ${{ inputs.susfs_patch_policy }}"
@@ -2069,6 +2089,7 @@ jobs:
               echo ""
               echo "## Verdict"
               echo "- Main flashable zip uses fixed AnyKernel3 OP13 boot detection."
+              echo "- 配套管理器：$manager_pairing_zh。"
               echo "- SUSFS source: CCTV18 only."
               echo "- ZRAM/LZ4 config enabled: ${{ inputs.zram_module == 'On' }} / ${{ inputs.zram_comp }}."
               echo "- ZRAM runtime tuning: use the X1 Kernel Manager module (separate tuner zip removed)."

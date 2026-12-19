@@ -2,6 +2,10 @@
 
 Status: implemented
 
+Superseded on 2026-12-19: the daily job now syncs the Nova Manager; see
+[Nova Manager sync](2026-12-19-sukisu-nova-manager-sync.md). The Ultra dropdown
+below is frozen at 41150.
+
 ## Problem
 
 The dispatch form previously listed only `auto`, `40900`, and `40796` while the

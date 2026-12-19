@@ -1,4 +1,8 @@
-name: Sync SukiSU versions
+name: Sync SukiSU Nova manager
+
+# Records the latest official SukiSU Nova Manager in Build_SukiSU_Nova.yml after
+# checking its UAPI/extension contract against the pinned SUKISU_SETUP_REF.
+# The archived SukiSU Ultra dropdown is no longer synchronized.
 
 on:
   schedule:
@@ -33,29 +37,30 @@ jobs:
           token: ${{ secrets.SUKISU_VERSION_SYNC_TOKEN }}
 
       - name: Test version synchronization
-        run: python3 -B -m unittest discover -s .github/scripts -p 'test_sync_sukisu_versions.py' -v
+        run: python3 -B -m unittest discover -s .github/scripts -p 'test_*sukisu*.py' -v
 
-      - name: Read latest official release and update choices
+      - name: Check latest Nova Manager against the pinned kernel source
         id: versions
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -B .github/scripts/sync_sukisu_versions.py
 
-      - name: Publish changed dropdown
+      - name: Publish synced Nova Manager
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          TAG: ${{ steps.versions.outputs.tag }}
           VERSION: ${{ steps.versions.outputs.version }}
         run: |
           set -euo pipefail
-          workflow='.github/workflows/Build SukiSU_Ultra.yml'
+          workflow='.github/workflows/Build_SukiSU_Nova.yml'
           if git diff --quiet -- "$workflow"; then
-            echo "- Dropdown already current: $VERSION" >> "$GITHUB_STEP_SUMMARY"
+            echo "- 工作流已是最新：$TAG（$VERSION）" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           git diff --check
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -- "$workflow"
-          git commit -m "ci: sync SukiSU version choices to $VERSION"
+          git commit -m "ci: sync SukiSU Nova Manager to $TAG ($VERSION)"
           git push origin "HEAD:$DEFAULT_BRANCH"
-          echo "- Published latest stable choice: $VERSION" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 已写入 Nova 构建工作流：$TAG（$VERSION）" >> "$GITHUB_STEP_SUMMARY"
