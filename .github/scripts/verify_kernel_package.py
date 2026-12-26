@@ -36,6 +36,14 @@ def verify(config, image, package, status, adios):
             raise ValueError("Flasher forces the legacy RAM property override")
         if 'touch "$RFM/disable"' not in script:
             raise ValueError("Flasher does not disable the legacy RAM override module")
+        guard = "tools/op13-device.sh"
+        expected = (Path(__file__).resolve().parents[2] / "scripts/op13-device.sh").read_bytes()
+        if guard not in archive.namelist() or archive.read(guard) != expected:
+            raise ValueError("Missing or modified OP13 device guard")
+        before, separator, _ = script.partition("\nsplit_boot")
+        if (not separator or ". ./tools/op13-device.sh || abort" not in before
+                or 'op13_check_device "$kernel_version" "$model" "$soc" "$plat" ||' not in before):
+            raise ValueError("Device verification must precede split_boot")
         checked = 0
         for name in archive.namelist():
             if name.startswith("tools/") and not name.endswith("/"):

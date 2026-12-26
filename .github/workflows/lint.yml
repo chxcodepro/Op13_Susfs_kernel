@@ -11,11 +11,13 @@ on:
       - ".github/workflows/**"
       - "action.yml"
       - ".github/scripts/**"
+      - "scripts/op13-device.sh"
   pull_request:
     paths:
       - ".github/workflows/**"
       - "action.yml"
       - ".github/scripts/**"
+      - "scripts/op13-device.sh"
   workflow_dispatch:
 
 permissions:

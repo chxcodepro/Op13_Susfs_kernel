@@ -26,6 +26,22 @@ class PackageTests(unittest.TestCase):
         self.files = {"Image": self.image.read_bytes(), "anykernel.sh": b'touch "$RFM/disable"\n',
                       "tools/busybox": b"\x7fELF\x02\x01" + bytes(12) + (183).to_bytes(2, "little")}
 
+        self.files["tools/op13-device.sh"] = (cache.parent / "scripts/op13-device.sh").read_bytes()
+        self.files["anykernel.sh"] += (
+            b'. ./tools/op13-device.sh || abort\n'
+            b'op13_check_device "$kernel_version" "$model" "$soc" "$plat" || abort\nsplit_boot\n'
+        )
+
+    def test_missing_device_guard(self):
+        del self.files["tools/op13-device.sh"]
+        with self.assertRaisesRegex(ValueError, "device guard"):
+            self.check()
+
+    def test_late_device_guard(self):
+        self.files["anykernel.sh"] = b'echo start\nsplit_boot\n' + self.files["anykernel.sh"]
+        with self.assertRaisesRegex(ValueError, "precede"):
+            self.check()
+
     def check(self):
         with zipfile.ZipFile(self.package, "w") as archive:
             for name, data in self.files.items():

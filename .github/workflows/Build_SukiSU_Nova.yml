@@ -1677,6 +1677,10 @@ jobs:
           for sym in __tracepoint_android_vh_mm_get_zone_mark; do
             if grep -q " ${sym}$" out/System.map; then
               ks="$(grep -c " __ksymtab_${sym}$" out/System.map || true)"
+              if [ "$ks" -eq 0 ]; then
+                echo "::error::Missing export for $sym. The ColorOS ZRAM module cannot link."
+                exit 1
+              fi
               echo "${sym}: built, ksymtab entries=${ks}" | tee -a "$GITHUB_WORKSPACE/_ox_debug/vendor-hooks.txt"
             else
               echo "::error::${sym} missing from the built kernel; OTA modules (oplus_bsp_zram_opt) would fail and hang custom recovery."
@@ -1868,6 +1872,7 @@ jobs:
           rm -rf ak3_work/.git ak3_work/.github ak3_work/README.md || true
           cp -f artifacts/Image_OP13_SukiSUNova_CCTV18_inline_stocklike_${{ env.OX_VERSION }} ak3_work/Image
 
+          cp scripts/op13-device.sh ak3_work/tools/op13-device.sh
           cat > ak3_work/anykernel.sh <<'AK3'
           ### AnyKernel3 Ramdisk Mod Script
           ## osm0sis @ xda-developers
@@ -1965,24 +1970,13 @@ jobs:
           fi
           # --- OX1D3X3 CUSTOM END ---
 
-          # GKI check
-          kernel_version=$(cat /proc/version | awk -F '-' '{print $1}' | awk '{print $3}')
-          case $kernel_version in
-              6.6*) ksu_supported=true ;;
-              *) ksu_supported=false ;;
-          esac
-
-          ui_print ' '
-          ui_print '  -> Thank you for using this kernel, Please dont forget to Star the Project'
-          $ksu_supported || abort '  -> This is a Linux 6.6 kernel; the running kernel is not 6.6. Abort.'
-          # Wrong-phone guard: only the Snapdragon 8 Elite (SM8750, platform "sun").
+          . ./tools/op13-device.sh || abort 'OP13 device check missing'
+          kernel_version="$(uname -r 2>/dev/null || true)"
           soc="$(getprop ro.soc.model 2>/dev/null || true)"
           plat="$(getprop ro.board.platform 2>/dev/null || true)"
-          case "$soc/$plat" in
-              SM8750*/*|*/sun) ui_print "  -> SoC check: OK ($soc $plat)" ;;
-              /) ui_print '  -> SoC check: not readable here, continuing' ;;
-              *) abort "  -> Built for SM8750 (sun), this phone reports: $soc $plat. Abort." ;;
-          esac
+          [ -n "$model" ] || model="$(getprop ro.product.vendor.model 2>/dev/null || true)"
+          op13_check_device "$kernel_version" "$model" "$soc" "$plat" ||
+            abort "Cannot verify OnePlus 13 / SM8750 / Linux 6.6 ($model $soc $plat $kernel_version). Boot unchanged."
 
           # boot install
           split_boot
