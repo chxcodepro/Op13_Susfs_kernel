@@ -143,3 +143,27 @@ check "balanced keeps firmware scheduler" "$(cat "$queue/scheduler")" mq-deadlin
 restore_orig
 check "restore CPU down rate" "$(cat "$policy/down_rate_limit_us")" 1500
 check "restore CPU iowait" "$(cat "$policy/iowait_boost_enable")" 0
+
+# The manager action button must stop when the underlying CLI fails.
+sed "s|^MODDIR=.*|MODDIR=$T/mod|" action.sh > "$T/action.sh"
+mkdir -p "$T/mod/ox"
+cat > "$T/mod/ox/oxkm.sh" <<'SH'
+echo "$*" >> "$TRACE"
+case "$1" in
+  set|cycle|dexopt-start) exit 1 ;;
+  ram-expand) echo "HybridSwap disabled" ;;
+esac
+SH
+export TRACE="$T/trace"
+check "action only reports the driver state" "$(sh "$T/action.sh" ram-expand)" "HybridSwap disabled"
+check "action does not change system expansion" "$(cat "$TRACE")" ram-expand
+for arg in cycle performance zram-lz4 dexopt; do
+  : > "$TRACE"
+  reject sh "$T/action.sh" "$arg"
+  check "action stops on failure: $arg" "$(grep -c . "$TRACE")" 1
+done
+getconf() { echo 16384; }
+check "16K page alignment" "$(zram_target_bytes 8589934593)" 8589950976
+echo 'MemTotal: 16777217 kB' > "$T/proc/meminfo"
+check "auto target uses the same alignment" "$(zram_target_bytes auto)" 12884918272
+reject zram_target_bytes invalid

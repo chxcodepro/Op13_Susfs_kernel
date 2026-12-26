@@ -24,7 +24,7 @@ if command -v ui_print >/dev/null 2>&1; then
   ui_print " Android  : $ANDROID"
   ui_print " StateDir : $STATE_DIR"
   ui_print " ModuleID : ox_op13_kernel_manager"
-  ui_print " Features : profiles, ZRAM, RAM expand, app optimiser,"
+  ui_print " Features : profiles, ZRAM, RAM expansion status, app optimiser,"
   ui_print "            SUSFS v2.4.0 privacy + integrity engine"
   ui_print " Target   : Oneplus ox1d3x3 Builds"
   ui_print "===================================================="

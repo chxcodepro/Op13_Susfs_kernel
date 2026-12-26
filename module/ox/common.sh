@@ -1189,51 +1189,10 @@ fmt_bytes_gb() {
 
 
 fmt_zram_size_desc() {
-  # Pretty size for module description.
-  # Accepts: orig/keep/current/auto, numeric bytes, or strings like "12884901888B".
-  v="${1-}"
-  case "$v" in
-    "" ) echo "keep"; return 0 ;;
-    orig|keep|current ) echo "keep"; return 0 ;;
-    auto ) echo "auto"; return 0 ;;
+  case "${1-}" in
+    ""|orig|keep|current) echo keep ;;
+    *) fmt_bytes_gb "$1" ;;
   esac
-
-  # strip trailing non-digits
-  n="${v%%[!0-9]*}"
-  [ -z "$n" ] && n="$(echo "$v" | tr -cd '0-9' 2>/dev/null)"
-  [ -z "$n" ] && { echo "$v"; return 0; }
-
-  [ "$n" = "0" ] && { echo "keep"; return 0; }
-
-  # Exact known sizes (GiB) first
-  case "$n" in
-    8589934592) echo "8GB"; return 0 ;;
-    12884901888) echo "12GB"; return 0 ;;
-    17179869184) echo "16GB"; return 0 ;;
-    25769803776) echo "24GB"; return 0 ;;
-  esac
-
-  # If awk exists, bucketize safely (avoids 32-bit test overflow on some shells)
-  if have awk; then
-    g="$(awk -v b="$n" 'BEGIN{ if (b<=0) {print 0; exit} printf "%.0f", (b/1073741824) }' 2>/dev/null)"
-    case "$g" in
-      ""|*[!0-9]*) echo "${n}B"; return 0 ;;
-      0) echo "keep"; return 0 ;;
-    esac
-
-    # Bucket to nearest of 8/12/16/24 (small ints -> safe)
-    best=8; bestd=999
-    for cand in 8 12 16 24; do
-      d=$(( g>cand ? g-cand : cand-g ))
-      [ "$d" -lt "$bestd" ] && { best="$cand"; bestd="$d"; }
-    done
-    echo "${best}GB"
-    return 0
-  fi
-
-  # Fallback: if shell can't math large numbers, show bytes
-  echo "${n}B"
-  return 0
 }
 
 # ---- ZRAM control ----
@@ -1270,6 +1229,14 @@ zram_resolve_size() {
       ;;
   esac
 }
+
+zram_target_bytes() (
+  size="$(zram_resolve_size "$1")"
+  is_uint "$size" || return 1
+  page="$(getconf PAGESIZE 2>/dev/null)" || page=4096
+  case "$page" in 4096|16384|65536) ;; *) page=4096 ;; esac
+  awk -v n="$size" -v p="$page" 'BEGIN{printf "%.0f", int((n+p-1)/p)*p}'
+)
 
 # System RAM expansion is managed by ColorOS. Never override NAND endurance
 # controls or infer active HybridSwap from a property or ordinary swap alone.
@@ -1363,11 +1330,8 @@ zram_apply() (
       *) zram_fail "Unsupported ZRAM compressor: $target"; return 1 ;;
     esac
   fi
-  size="$(zram_resolve_size "$2")"
+  size="$(zram_target_bytes "$2")" || { zram_fail "Invalid ZRAM capacity"; return 1; }
   is_uint "$size" || { zram_fail "Invalid ZRAM capacity"; return 1; }
-  page="$(getconf PAGESIZE 2>/dev/null)" || page=4096
-  case "$page" in 4096|16384|65536) ;; *) page=4096 ;; esac
-  size="$(awk -v n="$size" -v p="$page" 'BEGIN{printf "%.0f", int((n+p-1)/p)*p}')"
   if zram_match "$target" "$size"; then
     echo "ZRAM active: $target, $(fmt_bytes_gb "$size")"
     return 0

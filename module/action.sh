@@ -1,6 +1,5 @@
 #!/system/bin/sh
 # X1 Kernel Manager action button
-# v2.14.0
 
 MODDIR="/data/adb/modules/ox_op13_kernel_manager"
 OXKM="$MODDIR/ox/oxkm.sh"
@@ -14,14 +13,15 @@ case "${1-}" in
     exit $?
     ;;
   battery|balanced|performance|gaming)
-    run_ox set profile "$1" >/dev/null 2>&1 || true
+    run_ox set profile "$1" >/dev/null || exit 1
     run_ox apply
     exit $?
     ;;
   zram-lz4)
-    run_ox set zram_enable 1 >/dev/null 2>&1 || true
-    run_ox set zram_alg lz4 >/dev/null 2>&1 || true
-    run_ox set zram_force 1 >/dev/null 2>&1 || true
+    run_ox set zram_enable 1 >/dev/null || exit 1
+    run_ox set profile_zram_link 0 >/dev/null || exit 1
+    run_ox set zram_alg lz4 >/dev/null || exit 1
+    run_ox set zram_force 1 >/dev/null || exit 1
     run_ox zram-apply
     exit $?
     ;;
@@ -34,15 +34,11 @@ case "${1-}" in
     exit $?
     ;;
   ram-expand|ramexpand)
-    echo "Restoring OnePlus RAM Expansion (nandswap)..."
-    run_ox set ram_expand 1 >/dev/null 2>&1 || true
-    run_ox ram-expand; rc=$?
-    echo "Done. Reboot if RAM does not show expanded yet."
-    exit $rc
+    run_ox ram-expand
+    exit $?
     ;;
   dexopt|optimise|optimize)
-    run_ox dexopt-start
-    echo "Speed-profile app optimisation started in the background."
+    run_ox dexopt-start || exit 1
     echo "Progress: open the WebUI (System tab), or run: oxkm.sh dexopt-status"
     exit 0
     ;;
@@ -50,7 +46,7 @@ case "${1-}" in
     echo "X1 Kernel Manager"
     hr
     echo "Cycling profile and applying live tweaks..."
-    run_ox cycle
+    run_ox cycle || exit 1
     echo
     echo "Current status:"
     run_ox live

@@ -19,6 +19,7 @@ printf 'a.b.c\nd.e.f\n' > "$TARGET_APPS_FILE"
 integ_remove_target a.b.c >/dev/null; is "remove one target" "$(cat "$TARGET_APPS_FILE")" d.e.f
 integ_remove_target d.e.f >/dev/null; is "remove the last target" "$(cat "$TARGET_APPS_FILE")" ""
 
+is "11 GiB target" "$(fmt_zram_size_desc 11811160064)" 11GB
 is "11 GiB" "$(fmt_bytes_gb 11811160064)" 11GB
 is "12 GiB" "$(fmt_bytes_gb 12884901888)" 12GB
 is "15.3 GiB" "$(fmt_bytes_gb 16428249907)" 15GB

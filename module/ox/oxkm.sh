@@ -12,7 +12,7 @@ if [ -z "${OX_REEXEC:-}" ] && [ "$((2147483647 + 1))" -lt 0 ] 2>/dev/null; then
     [ -x "$_bb" ] && OX_REEXEC=1 exec "$_bb" sh "$0" "$@"
   done
 fi
-. /data/adb/modules/ox_op13_kernel_manager/ox/common.sh 2>/dev/null || exit 0
+. /data/adb/modules/ox_op13_kernel_manager/ox/common.sh 2>/dev/null || { echo "X1 helpers unavailable" >&2; exit 1; }
 
 PROFILE_DEFAULT="balanced"
 ZRAM_DEFAULT="lz4"
@@ -270,7 +270,7 @@ status_text() {
 
   ui_sec "ZRAM" "compressed swap in RAM"
   zram_status_block_safe
-  target_size="$(zram_resolve_size "$(zram_effective_size)")"
+  target_size="$(zram_target_bytes "$(zram_effective_size)")"
   if [ -n "$target_size" ] && [ "$target_size" != "$(zram_disksize)" ]; then
     ui_note "System capacity differs from the saved target. Boot keeps the system allocation." warn
   fi
@@ -764,7 +764,7 @@ cmd_set() {
       val="$(profile_norm "$val")"
       ;;
     zram_mode)
-      case "$val" in system|lz4) ;; *) echo "Invalid zram_mode"; exit 2;; esac
+      case "$val" in system|lz4) key=zram_alg ;; *) echo "Invalid zram_mode"; exit 2;; esac
       ;;
     mount_hide)
       case "$val" in 0|1|true|false|on|off|yes|no) ;; *) echo "Invalid mount_hide (0/1)"; exit 2;; esac
