@@ -59,7 +59,24 @@ cfg_set zram_alg lz4
 cfg_set profile_zram_link 0
 reject cmd_zram_apply
 test -e "$T/active"
-rm "$Z/hybridswap_core_enable"
+echo 'hybridswap enable reclaim_in enable' > "$Z/hybridswap_core_enable"
+check "OnePlus core and reclaim active" "$(ram_expand_state)" "HybridSwap enabled · swap active"
+reject cmd_zram_apply
+echo 'hybridswap enable reclaim_in disable' > "$Z/hybridswap_core_enable"
+check "OnePlus paused reclaim" "$(ram_expand_state)" "HybridSwap loaded · reclaim paused"
+reject cmd_zram_apply
+echo 'hybridswap disable reclaim_in disable' > "$Z/hybridswap_core_enable"
+check "OnePlus disabled" "$(ram_expand_state)" "HybridSwap disabled"
+echo /dev/block/loop1 > "$Z/hybridswap_loop_device"
+reject cmd_zram_apply
+rm "$Z/hybridswap_core_enable" "$Z/hybridswap_loop_device"
+echo 'hybridswap enable reclaim_in enable swapd disable' > "$Z/hybridswap_enable"
+check "OnePlus combined node" "$(hybrid_core_state)" enabled
+reject cmd_zram_apply
+echo 'unexpected' > "$Z/hybridswap_enable"
+reject cmd_zram_apply
+test -e "$T/active"
+rm "$Z/hybridswap_enable"
 echo /dev/dm-0 > "$Z/backing_dev"
 reject cmd_zram_apply
 echo none > "$Z/backing_dev"

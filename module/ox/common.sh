@@ -1273,14 +1273,23 @@ zram_resolve_size() {
 
 # System RAM expansion is managed by ColorOS. Never override NAND endurance
 # controls or infer active HybridSwap from a property or ordinary swap alone.
-hybrid_core_state() {
-  _core="$(cat /sys/block/zram0/hybridswap_core_enable 2>/dev/null)" || { echo unknown; return; }
-  case "$_core" in
-    1|true|enable|enabled) echo enabled ;;
-    0|false|disable|disabled) echo disabled ;;
-    *) echo unknown ;;
-  esac
-}
+hybrid_core_state() (
+  # OnePlus hybridmain.c and hybridswap.c expose two independent switches.
+  # The core may stay loaded after reclaim_in has been switched off.
+  for node in /sys/block/zram0/hybridswap_core_enable /sys/block/zram0/hybridswap_enable; do
+    [ -e "$node" ] || continue
+    raw="$(cat "$node" 2>/dev/null)" || continue
+    case "$raw" in
+      1|true|enable|enabled|"hybridswap enable reclaim_in enable"|"hybridswap enable reclaim_in enable swapd "*)
+        echo enabled; return ;;
+      "hybridswap enable reclaim_in disable"|"hybridswap enable reclaim_in disable swapd "*)
+        echo paused; return ;;
+      0|false|disable|disabled|"hybridswap disable reclaim_in disable"|"hybridswap disable reclaim_in disable swapd "*)
+        echo disabled; return ;;
+    esac
+  done
+  echo unknown
+)
 
 ram_expand_state() (
   prop="$(getprop persist.sys.oplus.nandswap.condition 2>/dev/null)"
@@ -1289,9 +1298,10 @@ ram_expand_state() (
     enabled)
       if zram_swapon; then echo "HybridSwap enabled · swap active"
       else echo "HybridSwap enabled · swap inactive"; fi ;;
+    paused) echo "HybridSwap loaded · reclaim paused" ;;
     disabled) echo "HybridSwap disabled" ;;
     *)
-      if [ -e /sys/block/zram0/hybridswap_core_enable ]; then echo "Driver present · state unknown"
+      if [ -e /sys/block/zram0/hybridswap_core_enable ] || [ -e /sys/block/zram0/hybridswap_enable ]; then echo "Driver present · state unknown"
       elif [ "$prop" = true ]; then echo "Allowed by system · HybridSwap unverified"
       else echo "HybridSwap unverified"; fi ;;
   esac
@@ -1369,14 +1379,21 @@ zram_apply() (
   fi
   [ "$size" != 0 ] || { zram_fail "No usable ZRAM capacity"; return 1; }
   # Reset discards backing-store bindings. They belong to the vendor driver.
-  if [ -e /sys/block/zram0/hybridswap_core_enable ] && [ "$(hybrid_core_state)" != disabled ]; then
-    zram_fail "HybridSwap owns ZRAM. Use ColorOS memory settings."
-    return 1
+  if [ -e /sys/block/zram0/hybridswap_core_enable ] || [ -e /sys/block/zram0/hybridswap_enable ]; then
+    if [ "$(hybrid_core_state)" != disabled ]; then
+      zram_fail "HybridSwap owns ZRAM. Use ColorOS memory settings."
+      return 1
+    fi
   fi
-  if [ -e /sys/block/zram0/backing_dev ] && [ "$(cat /sys/block/zram0/backing_dev 2>/dev/null)" != none ]; then
-    zram_fail "ZRAM backing storage in use or unreadable. System state kept."
-    return 1
-  fi
+  for binding in /sys/block/zram0/backing_dev /sys/block/zram0/hybridswap_loop_device; do
+    [ -e "$binding" ] || continue
+    value="$(cat "$binding" 2>/dev/null)" || { zram_fail "Cannot verify backing storage"; return 1; }
+    case "$value" in
+      none) ;;
+      "") [ "$(hybrid_core_state)" = disabled ] || { zram_fail "Unknown backing storage"; return 1; } ;;
+      *) zram_fail "ZRAM backing storage in use. System state kept."; return 1 ;;
+    esac
+  done
   active=0
   priority="$(awk '$1=="/dev/block/zram0" || $1=="/dev/zram0"{print $5;exit}' /proc/swaps)"
   if zram_swapon; then
