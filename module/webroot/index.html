@@ -886,9 +886,28 @@ async function saveSettings(zramOnly=false){
   await persistSettings(pairs);
   if(!zramOnly)applyTheme($("theme").value);
 }
+let zramRead=0;
 async function refreshZram(){
-  try{$("zramLive").textContent=txt(await ox("zram-state"))||"Current ZRAM unknown";}
-  catch(_){$("zramLive").textContent="Current ZRAM unknown";}
+  const ticket=++zramRead;
+  let live;
+  try{live=(await oxUI("zram-state")).stdout.trim();}catch(_){}
+  if(ticket!==zramRead)return;
+  $("zramLive").textContent=live?.replace(/^\d+\t/,"")||"Current ZRAM unknown";
+  const box=$("zramResult");
+  if(box.dataset.verified&&box.dataset.verified!==live){
+    delete box.dataset.verified;
+    box.classList.add("dangerText");
+    box.textContent=live?"ZRAM changed after applying. Check the current value.":"Could not verify active ZRAM.";
+  }
+}
+async function verifyZram(){
+  const result=await oxUI("zram-apply");
+  const expected=(result.stdout||"").trim().split("\n").pop();
+  const actual=((await oxUI("zram-state")).stdout||"").trim();
+  if(!/^[1-9]\d*\tActive: /.test(expected)||expected!==actual)
+    throw new Error("ZRAM changed or could not be verified. Check the current value.");
+  $("zramResult").dataset.verified=actual;
+  return "ZRAM change verified";
 }
 async function checkRam(){
   try{$("ramState").textContent=txt(await ox("ram-expand"))||"HybridSwap unknown";}
@@ -906,6 +925,7 @@ async function applyAction(zram,action){
   saving=true;
   const box=$(zram?"zramResult":"perfResult");
   const controls=[...document.querySelectorAll("#sec-perf button, #sec-perf select, #sec-perf input")];
+  if(zram){++zramRead;delete box.dataset.verified;}
   const previous=controls.map(el=>el.disabled);
   controls.forEach(el=>el.disabled=true);
   box.classList.remove("dangerText");
@@ -919,7 +939,7 @@ async function applyAction(zram,action){
     const message=String(e.message||e);
     const detail=message.split("\n\nSTDERR:\n")[1];
     box.textContent=detail?detail.split("\n\nSTDOUT:")[0].trim().split("\n").pop():
-      (message.startsWith("Settings")?message:"Change failed. Check the current status.");
+      (/^(Settings|ZRAM changed)/.test(message)?message:"Change failed. Check the current status.");
     KSU.toast(box.textContent);
     // A batch can fail part way through. Only show values read from the device.
     try{INIT=kvParse((await ox("ui-init")).stdout);fillForm();}catch(_){}
@@ -1022,9 +1042,7 @@ function wirePerf(){
     return applyAction(true,async()=>{
       if(algo){$("zramEnable").checked=true;$("profileZram").checked=false;$("zramAlg").value=algo;$("zramForce").checked=true;}
       await saveSettings(true);
-      const result=txt(await ox("zram-apply"));
-      if(!result)throw new Error("Missing ZRAM result");
-      return result;
+      return verifyZram();
     });
   }
   $("applyZram").addEventListener("click",()=>applyZram());

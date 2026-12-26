@@ -103,6 +103,8 @@ cfg_set zram_alg zstd
 cmd_zram_apply
 zram_match zstd 17179869184
 echo "ok  verified live resize"
+check "exact WebUI readback" "$(OX_UI=1 zram_live_text)" "$(OX_UI=1 zram_active_text zstd 17179869184)"
+check "WebUI capacity in bytes" "$(OX_UI=1 zram_live_text | cut -f1)" 17179869184
 cfg_set zram_size 8589934592
 fault=permanent
 reject cmd_zram_apply

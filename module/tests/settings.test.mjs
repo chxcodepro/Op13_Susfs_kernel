@@ -38,3 +38,20 @@ test("shell stops before the next key when readback disagrees",{skip:process.pla
   await assert.rejects(ctx.persistSettings([["profile","battery"],["theme","dark"]]),/verified/);
   assert.equal(ctx.cfg("theme","auto"),"auto");
 });
+
+test("a system reset after a successful command is reported",async()=>{
+  const ctx=harness(async cmd=>({errno:0,stdout:cmd.endsWith(" zram-apply")?"17179869184\tActive: zstd · 16GB":"17179865088\tActive: zstd · 16GB"}));
+  await assert.rejects(ctx.verifyZram(),/ZRAM changed/);
+});
+test("a stale success is cleared when swap changes later",async()=>{
+  let live="17179869184\tActive: zstd · 16GB";
+  const ctx=harness(async()=>({errno:0,stdout:live}));
+  const box={dataset:{},classList:{add(){}}};
+  ctx.document.getElementById=id=>id==="zramResult"?box:{};
+  await ctx.verifyZram();
+  assert.equal(box.dataset.verified,live);
+  live="Swap inactive";
+  await ctx.refreshZram();
+  assert.equal(box.dataset.verified,undefined);
+  assert.match(box.textContent,/changed/);
+});

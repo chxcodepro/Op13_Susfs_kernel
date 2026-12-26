@@ -1295,6 +1295,20 @@ zram_effective_size() {
   else cfg_get zram_size orig; fi
 }
 
+zram_active_text() {
+  # Compare exact capacities in the WebUI, even when both round to e.g. 16 GB.
+  [ "${OX_UI:-0}" != 1 ] || printf '%s\t' "$2"
+  echo "Active: $1 · $(fmt_bytes_gb "$2")"
+}
+
+zram_live_text() {
+  if zram_swapon; then
+    zram_active_text "$(zram_cur_algo)" "$(zram_disksize)"
+  else
+    echo "Swap inactive"
+  fi
+}
+
 zram_match() {
   zram_swapon && [ "$(zram_cur_algo)" = "$1" ] && [ "$(zram_disksize)" = "$2" ]
 }
@@ -1333,7 +1347,7 @@ zram_apply() (
   size="$(zram_target_bytes "$2")" || { zram_fail "Invalid ZRAM capacity"; return 1; }
   is_uint "$size" || { zram_fail "Invalid ZRAM capacity"; return 1; }
   if zram_match "$target" "$size"; then
-    echo "ZRAM active: $target, $(fmt_bytes_gb "$size")"
+    zram_active_text "$target" "$size"
     return 0
   fi
   if [ "${OX_BOOT:-0}" = 1 ] || [ "${OX_ZRAM_STAGE:-}" = early ]; then
@@ -1371,7 +1385,7 @@ zram_apply() (
     run_swapoff "$dev" && ! zram_swapon || { zram_fail "ZRAM busy. Current swap was not reset."; return 1; }
   fi
   if zram_rebuild "$dev" "$target" "$size" "${priority:-32767}"; then
-    echo "ZRAM active: $target, $(fmt_bytes_gb "$size")"
+    zram_active_text "$target" "$size"
     return 0
   fi
   # If reset itself failed, the previous swap header may still be intact.

@@ -865,11 +865,7 @@ case "${1-}" in
   boost) cmd_boost "${2-15}" ;;
   zram-early) cmd_zram_early ;;
   zram-apply) cmd_zram_apply ;;
-  zram-state)
-    if zram_swapon; then
-      echo "Active: $(zram_cur_algo) · $(fmt_bytes_gb "$(zram_disksize)")"
-    else echo "Swap inactive"; fi
-    ;;
+  zram-state) zram_live_text ;;
   zram-algs) zram_supported_algs ;;
   susfs) susfs_state ;;
   root-impl) root_impl ;;
