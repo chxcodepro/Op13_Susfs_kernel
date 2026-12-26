@@ -1,0 +1,40 @@
+name: Upstream Watch
+
+# Compares our pinned commits with upstream once a week. The report is in the run
+# summary. The run FAILS (so GitHub can notify you) only when something needs a
+# decision that is not listed in .github/upstream-known.txt yet, for example a root
+# manager moving to a new UAPI version. It never changes a pin or starts a build.
+
+on:
+  schedule:
+    - cron: "23 1 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upstream-watch
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Compare pins
+        run: |
+          set -euo pipefail
+          python3 scripts/upstream_watch.py report.md urgent.txt
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Anything new to decide?
+        run: |
+          set -euo pipefail
+          new="$(grep . urgent.txt | grep -vxFf <(grep -v '^#' .github/upstream-known.txt | grep .) || true)"
+          if [ -z "$new" ]; then echo "Nothing new."; exit 0; fi
+          while IFS= read -r line; do echo "::error title=upstream::$line"; done <<< "$new"
+          echo "Once handled or accepted, add the line to .github/upstream-known.txt."
+          exit 1
