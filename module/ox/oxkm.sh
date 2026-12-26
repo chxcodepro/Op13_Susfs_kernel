@@ -81,9 +81,10 @@ tcp_available_has() {
 set_tcp_cc() {
   target="${1:-auto}"
   [ "$target" = "auto" ] && return 0
-  [ -w /proc/sys/net/ipv4/tcp_congestion_control ] || return 0
+  [ -w /proc/sys/net/ipv4/tcp_congestion_control ] || return 1
   tcp_available_has "$target" || { log "TCP: cc '$target' unavailable"; return 1; }
-  echo "$target" > /proc/sys/net/ipv4/tcp_congestion_control 2>/dev/null || true
+  echo "$target" > /proc/sys/net/ipv4/tcp_congestion_control 2>/dev/null || return 1
+  [ "$(det_bbr_current)" = "$target" ] || return 1
   log "TCP: congestion_control=$target"
 }
 
@@ -151,33 +152,6 @@ apply_vm_profile() {
   esac
 }
 
-apply_profile_zram_policy() {
-  prof="$1"
-  link="$(cfg_get profile_zram_link "1")"
-  [ "$link" = "1" ] || [ "$link" = "true" ] || [ "$link" = "On" ] || return 0
-
-  case "$prof" in
-    battery)
-      cfg_set zram_alg lz4
-      cfg_set zram_size 8589934592
-      cfg_set zram_force 1
-      ;;
-    balanced)
-      cfg_set zram_alg lz4
-      cfg_set zram_size auto
-      cfg_set zram_force 1
-      ;;
-    performance)
-      cfg_set zram_alg lz4
-      cfg_set zram_size auto
-      cfg_set zram_force 1
-      ;;
-  esac
-  # Honour the ZRAM on/off switch: if OFF, this resolves to "system" and the
-  # profile will not force lz4 back on.
-  apply_zram_mode_early "$(zram_effective_alg)" || true
-}
-
 apply_profile() {
   prof="$(profile_norm "$1")"
   log "PROFILE: applying $prof"
@@ -195,7 +169,7 @@ apply_profile() {
     balanced)
       apply_schedutil_profile balanced
       apply_vm_profile balanced
-      if have_adios; then set_io_scheduler adios; fi
+      # restore_orig already restored the firmware scheduler.
       set_read_ahead_kb 256
       ;;
     battery)
@@ -215,8 +189,7 @@ apply_profile() {
   esac
 
   tcp_target="$(cfg_get tcp_cc "auto")"
-  set_tcp_cc "$tcp_target" || true
-  apply_profile_zram_policy "$prof" || true
+  set_tcp_cc "$tcp_target"
 }
 
 # ---- status / detection ----
@@ -277,31 +250,30 @@ zram_status_block_safe() {
 
 update_override_desc() {
   prof="$(cfg_get profile "$PROFILE_DEFAULT")"
-  zalg="$(cfg_get zram_alg "$ZRAM_DEFAULT")"
-  zsize_setting="$(cfg_get zram_size "auto")"
-  zsize_h="$(fmt_zram_size_desc "$zsize_setting")"
+  zalg="$(zram_cur_algo)"
+  zsize_h="$(fmt_bytes_gb "$(zram_disksize)")"
+  if ! zram_swapon; then zalg=inactive; zsize_h=0; fi
   cmode="$(cfg_get charge_mode "normal")"
   sus="$(kcfg_yn CONFIG_KSU_SUSFS)"
   case "$sus" in enabled) sus_icon="✅" ;; *) sus_icon="?" ;; esac
-  txt="Profile: ${prof} | ZRAM: ${zalg}/${zsize_h} | Charge: ${cmode} | SUSFS: ${sus_icon}"
+  txt="Profile: ${prof} | ZRAM: ${zalg}/${zsize_h} | Charge target: ${cmode} | SUSFS: ${sus_icon}"
   if have ksud; then ksud module config set override.description "$txt" >/dev/null 2>&1 || true; fi
 }
 
 status_text() {
   ui_sec "Module settings" "X1 Kernel Manager v$(sed -n 's/^version=//p' "$MODDIR/module.prop" 2>/dev/null)"
   ui_row "Profile" "$(cfg_get profile "$PROFILE_DEFAULT")"
-  ui_row "ZRAM compressor" "$(zram_enable_state)"
-  zs="$(cfg_get zram_size "auto")"
-  zsr="$(cat /sys/block/zram0/disksize 2>/dev/null)"
-  if [ -n "$zsr" ] && { [ -z "$zs" ] || [ "$zs" = "orig" ] || [ "$zs" = "auto" ]; }; then zsh="$(fmt_bytes_gb "$zsr")"; else zsh="$(fmt_bytes_gb "$zs")"; fi
-  ui_row "ZRAM size" "${zsh} (${zs})"
-  ui_row "Profile drives ZRAM" "$(case "$(cfg_get profile_zram_link 1)" in 1|true|on) echo yes;; *) echo no;; esac)"
+  ui_row "ZRAM target" "$(zram_effective_alg) · $(fmt_zram_size_desc "$(zram_effective_size)")"
+  ui_row "Profile drives ZRAM" "$(if zram_linked && zram_enabled; then echo yes; else echo no; fi)"
   ui_row "TCP target" "$(cfg_get tcp_cc "auto")"
-  ui_row "Charge mode" "$(cfg_get charge_mode "normal")"
-  ui_row "RAM Expansion" "$(ram_expand_state)" "$(case "$(ram_expand_state)" in on*) echo ok;; pending*) echo warn;; esac)"
+  ui_row "RAM Expansion" "$(ram_expand_state)"
 
   ui_sec "ZRAM" "compressed swap in RAM"
   zram_status_block_safe
+  target_size="$(zram_resolve_size "$(zram_effective_size)")"
+  if [ -n "$target_size" ] && [ "$target_size" != "$(zram_disksize)" ]; then
+    ui_note "System capacity differs from the saved target. Boot keeps the system allocation." warn
+  fi
 
   ui_sec "Root & hiding"
   ui_row "Root driver" "$(root_impl_name)"
@@ -331,7 +303,7 @@ status_text() {
   if kcfg_prepare; then ui_row "Config source" "$(cat "$KCFG_SRC_FILE" 2>/dev/null | tr -d '\r')"; fi
 
   ui_sec "Charging control"
-  ui_row "Mode" "$(cfg_get charge_mode "normal")"
+  ui_row "Requested mode" "$(cfg_get charge_mode "normal")"
   if [ -f "$STATE_DIR/charge.node" ]; then nn="$(cat "$STATE_DIR/charge.node" 2>/dev/null | tr -d '\r')"; else nn="$(charge_nodes_detect | tr -d '\r')"; fi
   nn="$(echo "$nn" | sed 's/ *-$//; s/^none$//')"
   ui_row "Control node" "${nn:-none found}"
@@ -638,7 +610,7 @@ cmd_diag() {
   ls -1d /data/adb/modules/*/ 2>/dev/null | sed 's|/data/adb/modules/||;s|/$||' | sed 's/^/  /'
   echo ""
   echo "----- our config -----"
-  for k in selinux_hide su_compat kernel_umount ram_expand profile zram_enable; do
+  for k in selinux_hide su_compat kernel_umount profile zram_enable; do
     printf "  %-14s %s\n" "$k" "$(cfg_get "$k" unset)"
   done
   echo ""
@@ -700,9 +672,12 @@ cmd_apply() {
   cmode="$(cfg_get charge_mode "normal")"
   log "APPLY: profile=$prof zram_alg=$(cfg_get zram_alg "$ZRAM_DEFAULT") zram_size=$(cfg_get zram_size "auto") charge=$cmode tcp=$(cfg_get tcp_cc "auto")"
   wait_boot_completed || true
-  apply_profile "$prof" || true
-  apply_zram_mode_early "$(zram_effective_alg)" || true
-  ram_expand_apply || true
+  apply_rc=0
+  apply_profile "$prof" || { echo "TCP target could not be applied" >&2; apply_rc=1; }
+  # Ordinary settings saves leave live swap untouched.
+  if [ "${OX_BOOT:-0}" = 1 ]; then
+    OX_BOOT=1 apply_zram_mode_early "$(zram_effective_alg)" || apply_rc=$?
+  fi
   # v0.8.0: optionally turn on SELinux policy hiding at boot. Off by default in
   # the driver (ksu_selinux_hide_running = false), so it must be asserted each
   # boot if the user wants it. Controlled by the selinux_hide config key.
@@ -747,15 +722,22 @@ cmd_apply() {
     1|true|True|on|On|yes|Yes) feature_set kernel_umount 1 >/dev/null 2>&1 || true ;;
     0|false|False|off|Off|no|No) feature_set kernel_umount 0 >/dev/null 2>&1 || true ;;
   esac
-  charge_apply_mode "$cmode" >/dev/null 2>&1 || true
+  charge_apply_mode "$cmode" || apply_rc=1
   update_override_desc
   # v2.14.0: at boot nobody reads status.txt (the WebUI builds status live), and
   # building it scans every module and the kernel config -- skip it there.
   [ "${OX_BOOT:-0}" = "1" ] || status_text > "$STATE_DIR/status.txt" 2>/dev/null || true
+  return "$apply_rc"
 }
 
-cmd_zram_early() { apply_zram_mode_early "$(zram_effective_alg)" || true; }
-cmd_zram_apply() { apply_zram_mode_early "$(zram_effective_alg)"; update_override_desc; status_text > "$STATE_DIR/status.txt" 2>/dev/null || true; }
+cmd_zram_early() { OX_ZRAM_STAGE=early apply_zram_mode_early "$(zram_effective_alg)"; }
+cmd_zram_apply() {
+  zram_rc=0
+  apply_zram_mode_early "$(zram_effective_alg)" || zram_rc=$?
+  update_override_desc
+  status_text > "$STATE_DIR/status.txt" 2>/dev/null || true
+  return "$zram_rc"
+}
 
 cmd_live() {
   bt="$(batt_temp_c)"; cap="$(batt_int capacity)"; st="$(batt_status)"; ma="$(batt_current_ma)"
@@ -770,7 +752,7 @@ cmd_live() {
   ui_row "I/O" "$(det_iosched_runtime)"
   if zram_swapon; then ui_row "ZRAM" "$(zram_cur_algo 2>/dev/null) · $(fmt_bytes_gb "$(zram_disksize)")" ok
   else ui_row "ZRAM" "swap inactive" bad; fi
-  re="$(ram_expand_state)"; ui_row "RAM Expansion" "$re" "$(case "$re" in on*) echo ok;; pending*) echo warn;; esac)"
+  ui_row "RAM Expansion" "$(ram_expand_state)"
   ui_sec "Thermals" "hottest sensors first"
   thermal_dump 7
 }
@@ -801,7 +783,7 @@ cmd_set() {
       if ! zram_alg_supported "$val"; then
         echo "WARNING: '$val' is not supported by this kernel."
         echo "Supported here: $(zram_supported_algs)"
-        echo "Setting saved, but ZRAM will keep using its current algorithm."
+        echo "This compressor is unavailable. Check the fallback setting."
       fi
       ;;
     zram_size)
@@ -817,7 +799,7 @@ cmd_set() {
     charge_mode)
       case "$val" in normal|pause|bypass) ;; *) echo "Invalid charge_mode"; exit 2;; esac
       ;;
-    zram_enable|ram_expand)
+    zram_enable)
       case "$val" in 0|1|true|false|On|Off|on|off) ;; *) echo "Invalid boolean"; exit 2;; esac
       case "$val" in true|On|on) val=1 ;; false|Off|off) val=0 ;; esac
       ;;
@@ -825,24 +807,24 @@ cmd_set() {
       ;;
     *) echo "Unknown key"; exit 2;;
   esac
-  cfg_set "$key" "$val"
+  cfg_set "$key" "$val" || return 1
   echo "OK"
 }
 
 cmd_cycle() {
   cur="$(profile_norm "$(cfg_get profile "$PROFILE_DEFAULT")")"
   case "$cur" in balanced) nxt="performance" ;; performance) nxt="battery" ;; battery) nxt="balanced" ;; *) nxt="balanced" ;; esac
-  cfg_set profile "$nxt"
+  cfg_set profile "$nxt" || return 1
   log "CYCLE: $cur -> $nxt"
-  cmd_apply
+  cmd_apply || return 1
   echo "Profile switched: $cur -> $nxt"
 }
 
 cmd_boost() {
   mins="${1:-15}"
   old="$(cfg_get profile "$PROFILE_DEFAULT")"
-  cfg_set profile performance
-  cmd_apply
+  cfg_set profile performance || return 1
+  cmd_apply || return 1
   echo "Performance boost applied. Profile changed from: $old"
   echo "Tip: switch back manually or use: sh $0 set profile balanced && sh $0 apply"
 }
@@ -854,7 +836,7 @@ cmd_boost() {
 cmd_ui_init() {
   _all="$(ksud module config list 2>/dev/null)"
   for k in profile zram_alg zram_size zram_force profile_zram_link tcp_cc theme \
-           charge_mode live_interval zram_enable ram_expand mount_hide selinux_hide \
+           charge_mode live_interval zram_enable mount_hide selinux_hide \
            privacy_enable privacy_uname_spoof privacy_susmap privacy_avc_spoof \
            privacy_cmdline_spoof privacy_prio_filter privacy_prio_apps privacy_path_allow \
            privacy_uname_release privacy_uname_version privacy_hide_rootdata integ_coop integ_sync_trickystore \
@@ -883,6 +865,11 @@ case "${1-}" in
   boost) cmd_boost "${2-15}" ;;
   zram-early) cmd_zram_early ;;
   zram-apply) cmd_zram_apply ;;
+  zram-state)
+    if zram_swapon; then
+      echo "Active: $(zram_cur_algo) · $(fmt_bytes_gb "$(zram_disksize)")"
+    else echo "Swap inactive"; fi
+    ;;
   zram-algs) zram_supported_algs ;;
   susfs) susfs_state ;;
   root-impl) root_impl ;;
@@ -924,8 +911,8 @@ case "${1-}" in
   dev-export) dev_export ;;
   dev-clear) dev_clear ;;
   attest) cmd_attest ;;
-  zram-on) cfg_set zram_enable 1; cmd_zram_apply ;;
-  zram-off) cfg_set zram_enable 0; cmd_zram_apply ;;
+  zram-on) cfg_set zram_enable 1 && cmd_zram_apply ;;
+  zram-off) cfg_set zram_enable 0 && cmd_zram_apply ;;
   ram-expand) ram_expand_apply ;;
   # v2.10.0 privacy engine
   privacy-apply) privacy_apply_all ;;

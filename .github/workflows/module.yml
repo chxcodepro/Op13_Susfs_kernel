@@ -25,6 +25,8 @@ jobs:
       - name: Test
         run: |
           sh module/tests/run.sh
+          sh module/tests/settings.sh
+          node --test module/tests/settings.test.mjs
           node --test module/tests/stamp.test.mjs
       - name: Build zip
         run: module/build.sh dist

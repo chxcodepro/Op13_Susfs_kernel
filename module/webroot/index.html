@@ -19,7 +19,7 @@
       --shadow:0 1px 2px rgba(16,24,40,.06),0 12px 28px rgba(16,24,40,.08);
       --control:#fff;
       --accent:#5b3df5; --accent2:#7c5cff; --accentSoft:rgba(91,61,245,.10);
-      --ok:#0f9d6e; --okSoft:rgba(15,157,110,.12);
+      --ok:#355bc3; --okSoft:rgba(53,91,195,.12);
       --warn:#b7791f; --warnSoft:rgba(183,121,31,.13);
       --danger:#d23f57;
       --readout:#f4f6fb;
@@ -34,7 +34,7 @@
         --shadow:0 1px 2px rgba(0,0,0,.4),0 18px 40px rgba(0,0,0,.45);
         --control:#1b2130;
         --accent:#7c5cff; --accent2:#9a80ff; --accentSoft:rgba(124,92,255,.16);
-        --ok:#22d3ee; --okSoft:rgba(34,211,238,.14);
+        --ok:#99bbff; --okSoft:rgba(153,187,255,.14);
         --warn:#f5a524; --warnSoft:rgba(245,165,36,.15);
         --danger:#fb7185;
         --readout:#0f131c;
@@ -47,7 +47,7 @@
       --border:rgba(18,23,34,.12); --hair:rgba(18,23,34,.07);
       --shadow:0 1px 2px rgba(16,24,40,.06),0 12px 28px rgba(16,24,40,.08);
       --control:#fff; --accent:#5b3df5; --accent2:#7c5cff; --accentSoft:rgba(91,61,245,.10);
-      --ok:#0f9d6e; --okSoft:rgba(15,157,110,.12); --warn:#b7791f; --warnSoft:rgba(183,121,31,.13);
+      --ok:#355bc3; --okSoft:rgba(53,91,195,.12); --warn:#b7791f; --warnSoft:rgba(183,121,31,.13);
       --danger:#d23f57; --readout:#f4f6fb; color-scheme:light;
     }
     :root[data-theme="dark"]{
@@ -56,7 +56,7 @@
       --border:rgba(255,255,255,.10); --hair:rgba(255,255,255,.06);
       --shadow:0 1px 2px rgba(0,0,0,.4),0 18px 40px rgba(0,0,0,.45);
       --control:#1b2130; --accent:#7c5cff; --accent2:#9a80ff; --accentSoft:rgba(124,92,255,.16);
-      --ok:#22d3ee; --okSoft:rgba(34,211,238,.14); --warn:#f5a524; --warnSoft:rgba(245,165,36,.15);
+      --ok:#99bbff; --okSoft:rgba(153,187,255,.14); --warn:#f5a524; --warnSoft:rgba(245,165,36,.15);
       --danger:#fb7185; --readout:#0f131c; color-scheme:dark;
     }
 
@@ -161,7 +161,7 @@
     }
     button:hover{filter:brightness(1.06)}
     button:active{transform:translateY(1px)}
-    button.good{background:var(--ok);border-color:var(--ok);color:#06231c}
+    button.good{background:#583cd5;border-color:#583cd5;color:#fff}
     :root[data-theme="light"] button.good{color:#fff}
     @media (prefers-color-scheme:light){:root:not([data-theme="dark"]) button.good{color:#fff}}
     button.warn{background:var(--warn);border-color:var(--warn);color:#241701}
@@ -355,8 +355,8 @@
         <label>Charging mode</label>
         <select id="charge">
           <option value="normal">Normal</option>
-          <option value="pause">Pause charging · best-effort</option>
-          <option value="bypass">Bypass charging · best-effort</option>
+          <option value="pause">Pause charging</option>
+          <option value="bypass">Bypass charging</option>
         </select>
       </div>
       <div class="field">
@@ -374,15 +374,16 @@
       <button class="smallbtn" id="cooldown">Battery/Cool</button>
       <button class="smallbtn" id="cycle">Cycle Profile</button>
     </div>
-    <div class="hint">Balanced is the recommended default. Performance is stronger but can increase heat and drain. No unsafe thermal/GPU overclocking is used.</div>
+    <div class="hint" id="perfResult" role="status">Balanced keeps the original I/O scheduler.</div>
   </div>
 <div class="card">
     <div class="title2">ZRAM compression</div>
+    <div class="hint" id="zramLive" role="status"></div>
     <div class="row">
       <div class="field">
         <label>ZRAM algorithm</label>
         <select id="zramAlg">
-          <option value="system">System/default</option>
+          <option value="system">Original compressor</option>
           <option value="lz4">lz4 · best daily driver speed</option>
           <option value="zstd">zstd · stronger compression</option>
           <option value="lzo">lzo</option>
@@ -411,20 +412,20 @@
         <label class="sw"><input id="zramForce" type="checkbox" /><span class="sl"></span></label>
       </div>
       <div class="swrow">
-        <div><span class="t">ZRAM enabled</span><span class="s">Off reverts to the stock compressor (keeps swap). On uses the algorithm above — lz4 gives true LZ4. Replaces the separate ZRAM zip.</span></div>
+        <div><span class="t">Custom ZRAM</span><span class="s">Off requests the original compressor and keeps the current capacity.</span></div>
         <label class="sw"><input id="zramEnable" type="checkbox" /><span class="sl"></span></label>
       </div>
       <div class="swrow">
-        <div><span class="t">Profiles can tune ZRAM</span><span class="s">Battery uses 8GB/lz4. Balanced and Performance use auto/lz4.</span></div>
+        <div><span class="t">Use profile defaults for ZRAM</span><span class="s">Battery selects 8 GB. Other profiles select auto. All use lz4.</span></div>
         <label class="sw"><input id="profileZram" type="checkbox" /><span class="sl"></span></label>
       </div>
     </div>
     <div class="actions" style="margin-top:14px">
-      <button class="good smallbtn" id="applyZram">Force Apply ZRAM Now</button>
+      <button class="smallbtn ghost" id="applyZram">Apply ZRAM Now</button>
       <button class="smallbtn" id="quickLz4">Quick lz4</button>
       <button class="smallbtn" id="quickZstd">Quick zstd</button>
     </div>
-    <div class="hint dangerText">ZRAM changes require swapoff/swap reset. If the phone is under memory pressure, Android may refuse live changes. In that case, save settings and reboot.</div>
+    <div class="hint" id="zramResult" role="status">Live changes restart swap. ColorOS controls capacity at boot.</div>
   </div>
   </section>
 
@@ -611,15 +612,11 @@
     <div class="hint" style="margin-top:10px;line-height:1.5">If <b>*#899#</b> fails every time and your bootloader is <b>unlocked</b>, re-init cannot fix it &mdash; the SOTER trusted app reads the real verified-boot state, which no script or spoof reaches. There is no keybox/simulator trick for SOTER as there is for Google attestation.</div>
 </div>
 <div class="card">
-    <div class="title2">RAM Expansion (extended RAM)</div>
-    <div class="swrow">
-        <div><span class="t">Keep OnePlus RAM Expansion enabled under root</span><span class="s">Root makes ColorOS switch off RAM Expansion (the “+NN GB”). This re-asserts it automatically on every boot, so you do not need a separate module.</span></div>
-        <label class="sw"><input id="ramExpand" type="checkbox" /><span class="sl"></span></label>
-      </div>
+    <div class="title2">ColorOS RAM Expansion</div>
+    <div class="mono" id="ramState" role="status">Checking HybridSwap…</div>
     <div class="actions" style="margin-top:12px">
-      <button class="good smallbtn" id="applyRamExpand">Restore RAM Expansion Now</button>
+      <button class="smallbtn" id="applyRamExpand">Check RAM Expansion</button>
     </div>
-    <div class="hint">If it still shows base RAM after applying, reboot once (twice if needed).</div>
   </div>
 
   </section>
@@ -633,12 +630,28 @@ const MODID="ox_op13_kernel_manager";
 const MODDIR="/data/adb/modules/"+MODID;
 const $=id=>document.getElementById(id);
 function shq(v){return "'"+String(v).replace(/'/g,"'\\''")+"'";}
-async function sh(cmd){const r=await KSU.exec(cmd);if(r&&typeof r.errno==="number"&&r.errno!==0){const out=(r.stdout||"").trim();const err=(r.stderr||"").trim();throw new Error("Command failed (errno="+r.errno+"):\n"+cmd+(err?"\n\nSTDERR:\n"+err:"")+(out?"\n\nSTDOUT:\n"+out:""));}return r;}
+async function sh(cmd){const r=await KSU.exec(cmd);if(!r||r.errno==null)throw new Error("No command result");if(Number(r.errno)!==0){const out=(r.stdout||"").trim();const err=(r.stderr||"").trim();throw new Error("Command failed (errno="+r.errno+"):\n"+cmd+(err?"\n\nSTDERR:\n"+err:"")+(out?"\n\nSTDOUT:\n"+out:""));}return r;}
 function txt(r){return (((r&&r.stdout)||"")+(((r&&r.stderr)||"")?"\n"+r.stderr:"")).trim();}
-function on(v){return v!=="0"&&v!=="false"&&v!=="";}
+function on(v){return !["0","false","off","no",""].includes(String(v).toLowerCase());}
 function applyTheme(mode){const root=document.documentElement;if(mode==="light"||mode==="dark")root.dataset.theme=mode;else delete root.dataset.theme;}
-async function setCfg(key,val){try{await sh(`KSU_MODULE=${shq(MODID)} ksud module config set ${shq(key)} ${shq(val)}`);}catch(_){}}
-async function delCfg(key){try{await sh(`KSU_MODULE=${shq(MODID)} ksud module config delete ${shq(key)}`);}catch(_){}}
+// Stop on the first rejected write and read each value back before committing UI state.
+async function persistSettings(pairs){
+  const checks=pairs.map(([key,value])=>{
+    const k=shq(key),v=shq(value);
+    return "ksud module config set "+k+" "+v+" && actual=$(ksud module config get "+k+") && [ \"$actual\" = "+v+" ]";
+  });
+  const r=await KSU.exec("export KSU_MODULE="+shq(MODID)+" && "+checks.join(" && "));
+  if(!r || r.errno==null || Number(r.errno)!==0)throw new Error("Settings could not be verified. Check the saved values.");
+  for(const [k,v] of pairs)INIT["cfg."+k]=v;
+}
+async function setCfg(key,val){
+  try{await persistSettings([[key,val]]);}
+  catch(e){KSU.toast(e.message);throw e;}
+}
+async function delCfg(key){
+  try{await sh("KSU_MODULE="+shq(MODID)+" ksud module config delete "+shq(key));delete INIT["cfg."+key];}
+  catch(e){KSU.toast("Could not remove setting");throw e;}
+}
 async function ox(args){return await sh(`KSU_MODULE=${shq(MODID)} sh ${shq(MODDIR+"/ox/oxkm.sh")} ${args||""}`);}
 // run an ox command and put its output in a box, never throwing
 /* ---------- v2.15.0: structured readouts ----------
@@ -773,7 +786,7 @@ const sectionLoaders={
   batt:async()=>{await refreshLive();},
   hide:async()=>{await refreshHardening();},
   integ:async()=>{await Promise.all([refreshInteg(),renderTargets()]);},
-  sys:async()=>{await refreshDex();}
+  sys:async()=>{await Promise.all([refreshDex(),checkRam()]);}
 };
 
 /* ---------- navigation ---------- */
@@ -786,6 +799,7 @@ function showSection(name){
   try{localStorage.setItem("ox_sec",name);}catch(_){}
   if(!loaded[name]&&sectionLoaders[name]){loaded[name]=true;sectionLoaders[name]().catch(()=>{});}
   if(name==="batt"&&loaded.batt)refreshLive();
+  if(name==="perf")refreshZram();
   if(name==="sys")startDexPoll();else stopDexPoll();
 }
 function initNav(){
@@ -848,10 +862,10 @@ function initDex(){
 
 /* ---------- settings form ---------- */
 function fillForm(){
-  $("profile").value=cfg("profile","balanced");$("zramAlg").value=cfg("zram_alg","lz4");$("zramSize").value=cfg("zram_size","auto");
-  $("zramForce").checked=on(cfg("zram_force","1"));$("profileZram").checked=on(cfg("profile_zram_link","1"));
+  $("profile").value=cfg("profile","balanced");$("zramAlg").value=cfg("zram_alg","lz4");$("zramSize").value=cfg("zram_size","orig");
+  $("zramForce").checked=on(cfg("zram_force","1"));$("profileZram").checked=on(cfg("profile_zram_link","0"));
   $("tcpCc").value=cfg("tcp_cc","auto");$("theme").value=cfg("theme","auto");$("charge").value=cfg("charge_mode","normal");
-  $("autorefresh").value=cfg("live_interval","5000");$("zramEnable").checked=on(cfg("zram_enable","1"));$("ramExpand").checked=on(cfg("ram_expand","1"));
+  $("autorefresh").value=cfg("live_interval","5000");$("zramEnable").checked=on(cfg("zram_enable","1"));
   applyTheme(cfg("theme","auto"));setLiveInterval(cfg("live_interval","off"));
   $("devMode").checked=INIT.dev_mode==="1";
   if(INIT.version)$("subtitle").textContent="v"+INIT.version+" · "+(INIT.root_name||"root")+" · SUSFS";
@@ -860,19 +874,61 @@ function fillForm(){
   if(supported.length){for(const opt of $("zramAlg").options){if(opt.value==="system")continue;
     const ok=supported.includes(opt.value);opt.disabled=!ok;opt.textContent=opt.textContent.replace(/ \(unsupported\)$/,"")+(ok?"":" (unsupported)");}}
 }
-async function saveSettings(){
-  const pairs=[["profile",$("profile").value],["zram_alg",$("zramAlg").value],["zram_size",$("zramSize").value],
+async function saveSettings(zramOnly=false){
+  const pairs=zramOnly?[
+    ["zram_alg",$("zramAlg").value],["zram_size",$("zramSize").value],
     ["zram_force",$("zramForce").checked?"1":"0"],["profile_zram_link",$("profileZram").checked?"1":"0"],
-    ["zram_mode",$("zramAlg").value==="lz4"?"lz4":"system"],["tcp_cc",$("tcpCc").value],["theme",$("theme").value],
-    ["charge_mode",$("charge").value],["live_interval",$("autorefresh").value],["zram_enable",$("zramEnable").checked?"1":"0"],
-    ["ram_expand",$("ramExpand").checked?"1":"0"]];
-  // one shell call for all keys instead of twelve
-  const cmd=pairs.map(([k,v])=>`ksud module config set ${shq(k)} ${shq(v)}`).join("; ");
-  try{await sh(`export KSU_MODULE=${shq(MODID)}; ${cmd}`);}catch(_){}
-  pairs.forEach(([k,v])=>INIT["cfg."+k]=v);
-  applyTheme($("theme").value);setLiveInterval($("autorefresh").value);
+    ["zram_enable",$("zramEnable").checked?"1":"0"]
+  ]:[
+    ["profile",$("profile").value],["tcp_cc",$("tcpCc").value],
+    ["theme",$("theme").value],["charge_mode",$("charge").value]
+  ];
+  await persistSettings(pairs);
+  if(!zramOnly)applyTheme($("theme").value);
 }
-async function afterApply(msg){await Promise.all([refreshStatus(),loaded.batt?refreshLive():null]);KSU.toast(msg);}
+async function refreshZram(){
+  try{$("zramLive").textContent=txt(await ox("zram-state"))||"Current ZRAM unknown";}
+  catch(_){$("zramLive").textContent="Current ZRAM unknown";}
+}
+async function checkRam(){
+  try{$("ramState").textContent=txt(await ox("ram-expand"))||"HybridSwap unknown";}
+  catch(_){$("ramState").textContent="Unable to check HybridSwap";}
+}
+function syncZramControls(){
+  const enabled=$("zramEnable").checked,linked=$("profileZram").checked;
+  $("profileZram").disabled=!enabled;
+  $("zramSize").disabled=$("zramAlg").disabled=!enabled||linked;
+  $("zramForce").disabled=!enabled;
+}
+let saving=false;
+async function applyAction(zram,action){
+  if(saving)return;
+  saving=true;
+  const box=$(zram?"zramResult":"perfResult");
+  const controls=[...document.querySelectorAll("#sec-perf button, #sec-perf select, #sec-perf input")];
+  const previous=controls.map(el=>el.disabled);
+  controls.forEach(el=>el.disabled=true);
+  box.classList.remove("dangerText");
+  box.textContent="Applying…";
+  try{
+    const result=await action();
+    box.textContent=result;
+    KSU.toast(result);
+  }catch(e){
+    box.classList.add("dangerText");
+    const message=String(e.message||e);
+    const detail=message.split("\n\nSTDERR:\n")[1];
+    box.textContent=detail?detail.split("\n\nSTDOUT:")[0].trim().split("\n").pop():
+      (message.startsWith("Settings")?message:"Change failed. Check the current status.");
+    KSU.toast(box.textContent);
+    // A batch can fail part way through. Only show values read from the device.
+    try{INIT=kvParse((await ox("ui-init")).stdout);fillForm();}catch(_){}
+  }finally{
+    controls.forEach((el,i)=>el.disabled=previous[i]);
+    syncZramControls();saving=false;
+    await Promise.all([refreshStatus(),refreshZram(),loaded.batt?refreshLive():null]);
+  }
+}
 
 /* ---------- hiding / integrity / system wiring ---------- */
 function initFeatureSwitch(id,featName,onCmd,offCmd){
@@ -954,18 +1010,40 @@ function wireSystem(){
   $("btnSoterStatus").addEventListener("click",()=>oxTo("soter","soter-status","No output"));
   const sb=$("soterBoot");sb.checked=on(cfg("soter_boot_fix","1"));
   sb.addEventListener("change",async()=>{await ox("soter-boot-"+(sb.checked?"on":"off"));KSU.toast(sb.checked?"SOTER boot loop on":"SOTER boot loop off");});
-  $("applyRamExpand").addEventListener("click",async()=>{KSU.toast("Restoring RAM Expansion...");await setCfg("ram_expand",$("ramExpand").checked?"1":"0");await ox("ram-expand");if(loaded.batt)refreshLive();KSU.toast("Done. Reboot if not shown yet.");});
+  $("applyRamExpand").addEventListener("click",checkRam);
 }
 function wirePerf(){
-  $("apply").addEventListener("click",async()=>{KSU.toast("Applying...");await saveSettings();await ox("apply");await afterApply("Done");});
-  $("applyZram").addEventListener("click",async()=>{KSU.toast("Applying ZRAM...");await saveSettings();await ox("zram-apply");await afterApply("ZRAM applied or queued for reboot if busy");});
-  $("quickLz4").addEventListener("click",async()=>{$("zramAlg").value="lz4";$("zramForce").checked=true;await saveSettings();await ox("zram-apply");await afterApply("lz4 requested");});
-  $("quickZstd").addEventListener("click",async()=>{$("zramAlg").value="zstd";$("zramForce").checked=true;await saveSettings();await ox("zram-apply");await afterApply("zstd requested");});
-  $("boost").addEventListener("click",async()=>{await setCfg("profile","performance");$("profile").value="performance";await ox("apply");await afterApply("Performance applied");});
-  $("cooldown").addEventListener("click",async()=>{await setCfg("profile","battery");$("profile").value="battery";await ox("apply");await afterApply("Battery profile applied");});
-  $("cycle").addEventListener("click",async()=>{await ox("cycle");await loadInit();fillForm();await afterApply("Profile cycled");});
+  syncZramControls();
+  for(const id of ["profileZram","zramEnable"])$(id).addEventListener("change",syncZramControls);
+  $("apply").addEventListener("click",()=>applyAction(false,async()=>{
+    await saveSettings();await ox("apply");return "Performance settings applied";
+  }));
+  function applyZram(algo){
+    return applyAction(true,async()=>{
+      if(algo){$("zramEnable").checked=true;$("profileZram").checked=false;$("zramAlg").value=algo;$("zramForce").checked=true;}
+      await saveSettings(true);
+      const result=txt(await ox("zram-apply"));
+      if(!result)throw new Error("Missing ZRAM result");
+      return result;
+    });
+  }
+  $("applyZram").addEventListener("click",()=>applyZram());
+  $("quickLz4").addEventListener("click",()=>applyZram("lz4"));
+  $("quickZstd").addEventListener("click",()=>applyZram("zstd"));
+  for(const [id,name] of [["boost","performance"],["cooldown","battery"]]){
+    $(id).addEventListener("click",()=>applyAction(false,async()=>{
+      await persistSettings([["profile",name]]);$("profile").value=name;
+      await ox("apply");return "Profile applied: "+name;
+    }));
+  }
+  $("cycle").addEventListener("click",()=>applyAction(false,async()=>{
+    await ox("cycle");await loadInit();fillForm();return "Profile cycled";
+  }));
   $("refreshLive").addEventListener("click",refreshLive);
-  $("autorefresh").addEventListener("change",async e=>{await setCfg("live_interval",e.target.value);setLiveInterval(e.target.value);});
+  $("autorefresh").addEventListener("change",async e=>{
+    try{await setCfg("live_interval",e.target.value);setLiveInterval(e.target.value);}
+    catch(_){e.target.value=cfg("live_interval","5000");}
+  });
   $("btnDevice").addEventListener("click",refreshDevice);
 }
 

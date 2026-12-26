@@ -50,12 +50,14 @@ cfg_set() {
   key="$1"; shift
   val="$*"
   if have ksud; then
-    ksud module config set "$key" "$val" >/dev/null 2>&1 && return 0
+    ksud module config set "$key" "$val" >/dev/null 2>&1 || return 1
+    [ "$(ksud module config get "$key" 2>/dev/null)" = "$val" ]
+    return $?
   fi
   # fallback
-  tmp="$CFG_FILE.tmp"
+  tmp="$CFG_FILE.tmp.$$"
   ( [ -f "$CFG_FILE" ] && grep -v "^${key}=" "$CFG_FILE" || true; echo "${key}=${val}" ) > "$tmp" 2>/dev/null
-  mv -f "$tmp" "$CFG_FILE" 2>/dev/null
+  mv -f "$tmp" "$CFG_FILE" 2>/dev/null && [ "$(cfg_get "$key")" = "$val" ]
 }
 
 cfg_set_temp() {
@@ -75,16 +77,13 @@ cfg_clear_temp() {
 }
 
 # ---- safe writes / defaults ----
-record_default() {
-  p="$1"
-  [ -e "$p" ] || return 0
-  # already recorded?
-  if [ -f "$ORIG_DB" ] && grep -qF "$p=" "$ORIG_DB" 2>/dev/null; then
-    return 0
-  fi
-  v="$(cat "$p" 2>/dev/null | tr -d '\r')"
-  printf '%s=%s\n' "$p" "$v" >> "$ORIG_DB" 2>/dev/null
-}
+record_default() (
+  # Isolate the helper's variables from the caller's policy directory.
+  [ -r "$1" ] || return 0
+  grep -qF "$1=" "$ORIG_DB" 2>/dev/null && return 0
+  value="$(cat "$1" 2>/dev/null)" || return 1
+  [ -n "$value" ] && printf '%s=%s\n' "$1" "$value" >> "$ORIG_DB"
+)
 
 restore_default() {
   p="$1"
@@ -833,13 +832,13 @@ run_swapoff() {
 }
 
 # Capture original zram state once (algo + disksize)
-zram_capture_orig() {
-  [ -f "$ORIG_ZRAM" ] && return 0
-  [ -r /sys/block/zram0/comp_algorithm ] || return 0
+zram_capture_orig() (
+  [ -s "$ORIG_ZRAM" ] && [ "$(zram_get_orig orig_size)" != 0 ] && zram_alg_supported "$(zram_get_orig orig_algo)" && return 0
+  [ -r /sys/block/zram0/comp_algorithm ] || return 1
   algo="$(zram_cur_algo)"
   size="$(zram_disksize)"
   printf 'orig_algo=%s\norig_size=%s\n' "$algo" "$size" > "$ORIG_ZRAM" 2>/dev/null
-}
+)
 
 zram_get_orig() {
   key="$1"
@@ -994,15 +993,17 @@ thermal_dump() {
 # ---- charging bypass / pause (best-effort) ----
 charge_nodes_detect() {
   # echo "mode node" where mode is bypass|enable|suspend|none
-  # 1) explicit bypass nodes (vendor kernels)
-  for p in \
-    /sys/class/oplus_chg/battery/bypass_chg_enable \
-    /sys/class/oplus_chg/battery/bypass_enable \
-    /sys/class/oplus_chg/battery/batt_bypass \
-    /sys/class/power_supply/battery/bypass_chg_enable \
-    /sys/class/power_supply/battery/bypass_enable ; do
-    [ -w "$p" ] && { echo "bypass $p"; return 0; }
-  done
+  if [ "${1:-}" != pause ]; then
+    for p in \
+      /sys/class/oplus_chg/battery/bypass_chg_enable \
+      /sys/class/oplus_chg/battery/bypass_enable \
+      /sys/class/oplus_chg/battery/batt_bypass \
+      /sys/class/power_supply/battery/bypass_chg_enable \
+      /sys/class/power_supply/battery/bypass_enable ; do
+      [ -w "$p" ] && { echo "bypass $p"; return 0; }
+    done
+    [ "${1:-}" != bypass ] || { echo "none -"; return 1; }
+  fi
   # 2) charging enable/disable (pause charging)
   for p in \
     /sys/class/oplus_chg/battery/mmi_charging_enable \
@@ -1013,78 +1014,73 @@ charge_nodes_detect() {
     /sys/class/power_supply/battery/charge_disable ; do
     [ -w "$p" ] && { echo "enable $p"; return 0; }
   done
-  # 3) input suspend on usb/wireless
+  # 3) use the active supply if the device has no charging gate
   for p in \
+    /sys/class/power_supply/battery/input_suspend \
     /sys/class/power_supply/usb/input_suspend \
-    /sys/class/power_supply/wireless/input_suspend \
-    /sys/class/power_supply/battery/input_suspend ; do
+    /sys/class/power_supply/wireless/input_suspend ; do
+    case "$p" in
+      */usb/*|*/wireless/*) [ "$(cat "${p%/*}/online" 2>/dev/null)" = 1 ] || continue ;;
+    esac
     [ -w "$p" ] && { echo "suspend $p"; return 0; }
   done
   echo "none -"
   return 1
 }
 
-charge_apply_mode() {
-  mode="${1:-normal}"
-  set -- $(charge_nodes_detect)
-  kind="$1"; node="$2"
-  echo "$kind $node" > "$STATE_DIR/charge.node" 2>/dev/null || true
-
-  # best-effort online check (do not require)
-  usb_on="$(cat /sys/class/power_supply/usb/online 2>/dev/null | tr -d '\r')"
-  wl_on="$(cat /sys/class/power_supply/wireless/online 2>/dev/null | tr -d '\r')"
-  online="0"
-  [ "$usb_on" = "1" ] && online="1"
-  [ "$wl_on" = "1" ] && online="1"
-
-  case "$mode" in
-    normal)
-      case "$kind" in
-        bypass) echo 0 > "$node" 2>/dev/null || true ;;
-        enable)
-          # v2.18.2: charge_disable is inverse. Writing 1 here (every boot, in the
-          # default "normal" mode) switched charging OFF on phones that only have it.
-          case "$(basename "$node")" in
-            charge_disable) echo 0 > "$node" 2>/dev/null || true ;;
-            *) echo 1 > "$node" 2>/dev/null || true ;;
-          esac
-          ;;
-        suspend) echo 0 > "$node" 2>/dev/null || true ;;
-      esac
-      log "CHG: mode=normal kind=$kind node=$node online=$online"
-      ;;
-    bypass)
-      if [ "$kind" = "bypass" ]; then
-        echo 1 > "$node" 2>/dev/null || true
-        # ensure not suspended
-        [ -w /sys/class/power_supply/usb/input_suspend ] && echo 0 > /sys/class/power_supply/usb/input_suspend 2>/dev/null || true
-        [ -w /sys/class/power_supply/wireless/input_suspend ] && echo 0 > /sys/class/power_supply/wireless/input_suspend 2>/dev/null || true
-        log "CHG: mode=bypass (native) node=$node online=$online"
-        return 0
-      fi
-      # fallback to pause
-      charge_apply_mode pause
-      ;;
-    pause)
-      case "$kind" in
-        enable)
-          # Some nodes are inverse (charge_disable). Try both safely.
-          case "$(basename "$node")" in
-            charge_disable) echo 1 > "$node" 2>/dev/null || true ;;
-            *) echo 0 > "$node" 2>/dev/null || true ;;
-          esac
-          ;;
-        suspend) echo 1 > "$node" 2>/dev/null || true ;;
-        bypass) echo 0 > "$node" 2>/dev/null || true ;;
-      esac
-      log "CHG: mode=pause kind=$kind node=$node online=$online"
-      ;;
-    *)
-      log "CHG: unknown mode=$mode"
-      ;;
-  esac
-  return 0
+charge_write() {
+  [ -r "$1" ] && [ -w "$1" ] || return 1
+  [ "$(cat "$1" 2>/dev/null)" = "$2" ] && return 0
+  printf '%s\n' "$2" > "$1" && [ "$(cat "$1" 2>/dev/null)" = "$2" ]
 }
+
+charge_apply_mode() {
+  if charge_try_mode "$1"; then return 0; fi
+  echo "Not applied: $1" > "$STATE_DIR/charge.node"
+  log "CHG: $1 failed or unsupported"
+  echo "Charging control failed or unsupported: $1" >&2
+  return 1
+}
+
+charge_try_mode() (
+  mode="${1:-normal}"
+  case "$mode" in normal|bypass|pause) ;; *) return 1 ;; esac
+  set -- $(charge_nodes_detect bypass)
+  by="$2"
+  set -- $(charge_nodes_detect pause)
+  kind="$1"; gate="$2"
+  if { [ "$mode" = pause ] && [ "$kind" = none ]; } ||
+     { [ "$mode" = bypass ] && [ "$by" = - ]; }; then
+    echo "Unsupported: $mode" > "$STATE_DIR/charge.node"
+    echo "Charging mode unavailable: $mode" >&2
+    return 1
+  fi
+  # Clear only suspends we set ourselves, even after the cable changed.
+  prev="$(cat "$STATE_DIR/charge.suspend" 2>/dev/null || true)"
+  case "$prev" in
+    /sys/class/power_supply/usb/input_suspend|/sys/class/power_supply/wireless/input_suspend|/sys/class/power_supply/battery/input_suspend)
+      if [ "$prev" != "$gate" ] || [ "$mode" != pause ]; then
+        charge_write "$prev" 0 || return 1
+        rm -f "$STATE_DIR/charge.suspend"
+      fi ;;
+  esac
+  if [ "$mode" != bypass ] && [ "$by" != - ]; then
+    charge_write "$by" 0 || return 1
+  fi
+  if [ "$kind" != none ]; then
+    case "$gate" in */charge_disable|*/input_suspend) value=0 ;; *) value=1 ;; esac
+    [ "$mode" = pause ] && value=$((1-value))
+    if [ "$kind" != suspend ] || [ "$mode" = pause ]; then
+      charge_write "$gate" "$value" || return 1
+      if [ "$kind" = suspend ]; then echo "$gate" > "$STATE_DIR/charge.suspend"; fi
+    fi
+  fi
+  if [ "$mode" = bypass ]; then charge_write "$by" 1 || return 1; fi
+  if [ "$mode" = bypass ] || [ "$gate" = - ]; then gate="$by"; fi
+  if [ "$gate" = - ]; then echo "System controlled" > "$STATE_DIR/charge.node"
+  else echo "$mode $gate" > "$STATE_DIR/charge.node"; fi
+  log "CHG: mode=$mode gate=$gate"
+)
 
 charge_status_line() {
   mode="$(cfg_get charge_mode "normal")"
@@ -1097,7 +1093,6 @@ charge_status_line() {
 }
 
 # ---- profile original capture/restore (used by balanced) ----
-ORIG_ONCE_FLAG="$STATE_DIR/orig.once"
 
 _sched_cur() {
   # Extract current scheduler name from scheduler list
@@ -1106,7 +1101,7 @@ _sched_cur() {
 }
 
 capture_orig_once() {
-  [ -f "$ORIG_ONCE_FLAG" ] && return 0
+  # Repair incomplete snapshots left by older releases, including late policies.
   # record schedutil knobs
   for p in /sys/devices/system/cpu/cpufreq/policy*/schedutil; do
     [ -d "$p" ] || continue
@@ -1114,19 +1109,20 @@ capture_orig_once() {
     record_default "$p/down_rate_limit_us"
     record_default "$p/iowait_boost_enable"
   done
+  # Late-mounted devices may appear after the first snapshot.
   # cpu_boost knobs
   record_default /sys/module/cpu_boost/parameters/input_boost_enabled
   record_default /sys/module/cpu_boost/parameters/boost_ms
   record_default /sys/module/cpu_boost/parameters/input_boost_freq
   # sysctls
   record_default /proc/sys/vm/swappiness
-  # scheduler current per block device
+  # The saved scheduler is the baseline when returning from a performance profile.
   for q in /sys/block/*/queue/scheduler; do
     [ -r "$q" ] || continue
+    grep -qF "$q=" "$ORIG_DB" 2>/dev/null && continue
     cur="$(cat "$q" 2>/dev/null | _sched_cur)"
     [ -n "$cur" ] && printf '%s=%s\n' "$q" "$cur" >> "$ORIG_DB" 2>/dev/null || true
   done
-  echo 1 > "$ORIG_ONCE_FLAG" 2>/dev/null || true
   return 0
 }
 
@@ -1243,34 +1239,20 @@ fmt_zram_size_desc() {
 # ---- ZRAM control ----
 # NOTE: apply_zram_mode_early() is defined once, below (after zram_apply).
 # A previous duplicate definition here was removed in v0.6.1.
-zram_pick_supported() {
-  want="$1"
-  [ -r /sys/block/zram0/comp_algorithm ] || return 1
-  list="$(zram_algo_list | tr -d '[]' 2>/dev/null)"
-  [ -n "$list" ] || return 1
-
-  # exact requested first
-  if [ -n "$want" ] && [ "$want" != "system" ] && echo "$list" | grep -qw "$want" 2>/dev/null; then
-    echo "$want"; return 0
-  fi
-
-  # daily-driver safe fallback order: fastest/lowest overhead first
-  for a in lz4 lzo-rle lzo zstd 842; do
-    echo "$list" | grep -qw "$a" 2>/dev/null && { echo "$a"; return 0; }
+zram_pick_supported() (
+  for candidate in "$1" lz4 lzo-rle lzo zstd 842 "$(zram_cur_algo)"; do
+    [ "$candidate" != system ] && zram_alg_supported "$candidate" && {
+      echo "$candidate"; return 0
+    }
   done
-
-  # last fallback: current algo
-  cur="$(zram_cur_algo 2>/dev/null)"
-  [ -n "$cur" ] && [ "$cur" != "n/a" ] && { echo "$cur"; return 0; }
   return 1
-}
+)
 
 zram_resolve_size() {
   size_in="${1:-orig}"
   case "$size_in" in
     orig|keep|current|"")
-      size="$(zram_get_orig orig_size 2>/dev/null)"
-      [ -n "$size" ] || size="$(zram_disksize 2>/dev/null)"
+      size="$(zram_disksize 2>/dev/null)"
       echo "$size"; return 0
       ;;
     auto)
@@ -1289,205 +1271,151 @@ zram_resolve_size() {
   esac
 }
 
-# zram_apply <algo> <size> <driver-ignored> <force>
-# OP13 builds (v112/v115+) load ZRAM as the stock module (zram.ko from the
-# firmware), exactly like stock GKI; it is driven through sysfs.
-zram_apply() {
-  algo_in="${1:-system}"
-  size_in="${2:-orig}"
-  _driver_ignored="${3:-sysfs}"
-  force="${4:-1}"
-
-  [ -e /sys/block/zram0 ] || { log "ZRAM: not present"; return 0; }
-  zram_capture_orig || true
-
-  if [ "$algo_in" = "system" ] || [ -z "$algo_in" ]; then
-    target="$(zram_get_orig orig_algo 2>/dev/null)"
-    [ -n "$target" ] || target="$(zram_cur_algo 2>/dev/null)"
-  else
-    target="$algo_in"
-  fi
-
-  if [ -n "$target" ] && [ "$target" != "n/a" ]; then
-    if ! zram_algo_list | grep -qw "$target" 2>/dev/null; then
-      if [ "$force" = "1" ] || [ "$force" = "true" ] || [ "$force" = "On" ]; then
-        fallback="$(zram_pick_supported "$target" 2>/dev/null)"
-        [ -n "$fallback" ] || { log "ZRAM: no supported compressor found"; return 1; }
-        log "ZRAM: requested '$target' unsupported; force fallback '$fallback'"
-        target="$fallback"
-      else
-        log "ZRAM: target algo '$target' not supported by kernel"
-        return 1
-      fi
-    fi
-  fi
-
-  size="$(zram_resolve_size "$size_in")"
-  dev="$(zram_swapdev)"
-  [ -n "$dev" ] || { log "ZRAM: swap dev not found"; return 1; }
-
-  # v2.14.0 BOOT POLICY (fixes "Swap state: inactive").
-  # Since ZRAM became a module again (v112/v115), ColorOS sets ZRAM and its
-  # hybridswap / RAM Expansion layer up itself during boot. The module used to
-  # initialise zram0 first, at post-fs-data; ColorOS's own setup then found the
-  # device already configured, and the phone ended up with NO active swap.
-  #  - early stage (post-fs-data): only choose the compressor, and only while
-  #    zram0 is still unconfigured. ColorOS then builds swap with it.
-  #  - boot (service): if swap is already up with the right compressor, leave
-  #    it exactly as ColorOS sized it. If it is not up, set it up ourselves.
-  #  - a tap in the WebUI (no stage flag) still applies algorithm AND size.
-  case "${OX_ZRAM_STAGE:-}" in
-    early)
-      if [ "$(zram_disksize 2>/dev/null)" = "0" ] && [ -n "$target" ] && [ "$target" != "n/a" ]; then
-        echo "$target" > /sys/block/zram0/comp_algorithm 2>/dev/null
-        log "ZRAM: early: compressor preset to $(zram_cur_algo); ColorOS builds swap"
-      else
-        log "ZRAM: early: zram0 already configured; left alone"
-      fi
-      return 0 ;;
+# System RAM expansion is managed by ColorOS. Never override NAND endurance
+# controls or infer active HybridSwap from a property or ordinary swap alone.
+hybrid_core_state() {
+  _core="$(cat /sys/block/zram0/hybridswap_core_enable 2>/dev/null)" || { echo unknown; return; }
+  case "$_core" in
+    1|true|enable|enabled) echo enabled ;;
+    0|false|disable|disabled) echo disabled ;;
+    *) echo unknown ;;
   esac
-  if [ "${OX_BOOT:-0}" = "1" ]; then
-    if zram_swapon; then
-      _cur_a="$(zram_cur_algo 2>/dev/null)"
-      if [ -z "$target" ] || [ "$target" = "n/a" ] || [ "$_cur_a" = "$target" ]; then
-        log "ZRAM: boot: swap active ($_cur_a, $(zram_disksize) bytes); already as requested, no reset"
-        return 0
-      fi
-      log "ZRAM: boot: system swap uses $_cur_a; switching to $target (needs one reset)"
-    elif [ "${OX_ZRAM_STAGE:-}" != "watchdog" ]; then
-      # ColorOS may still be building swap; racing it is what broke swap before.
-      # The service.sh watchdog sets swap up a minute later if it never appears.
-      log "ZRAM: boot: swap not up yet; leaving it to the system (watchdog checks later)"
-      return 0
-    fi
+}
+
+ram_expand_state() (
+  prop="$(getprop persist.sys.oplus.nandswap.condition 2>/dev/null)"
+  core="$(hybrid_core_state)"
+  case "$core" in
+    enabled)
+      if zram_swapon; then echo "HybridSwap enabled · swap active"
+      else echo "HybridSwap enabled · swap inactive"; fi ;;
+    disabled) echo "HybridSwap disabled" ;;
+    *)
+      if [ -e /sys/block/zram0/hybridswap_core_enable ]; then echo "Driver present · state unknown"
+      elif [ "$prop" = true ]; then echo "Allowed by system · HybridSwap unverified"
+      else echo "HybridSwap unverified"; fi ;;
+  esac
+)
+
+ram_expand_apply() { ram_expand_state; }
+
+# Profile defaults are computed at use time. Never overwrite manual settings.
+zram_linked() {
+  case "$(cfg_get profile_zram_link 0)" in 1|true|on|On) return 0 ;; *) return 1 ;; esac
+}
+zram_enabled() {
+  case "$(cfg_get zram_enable 1)" in 1|true|on|On) return 0 ;; *) return 1 ;; esac
+}
+zram_effective_alg() {
+  if ! zram_enabled; then echo system
+  elif zram_linked; then echo lz4
+  else cfg_get zram_alg lz4; fi
+}
+zram_effective_size() {
+  if ! zram_enabled; then echo orig
+  elif zram_linked; then
+    case "$(cfg_get profile balanced)" in battery) echo 8589934592 ;; *) echo auto ;; esac
+  else cfg_get zram_size orig; fi
+}
+
+zram_match() {
+  zram_swapon && [ "$(zram_cur_algo)" = "$1" ] && [ "$(zram_disksize)" = "$2" ]
+}
+zram_set_node() { printf '%s\n' "$2" > "/sys/block/zram0/$1"; }
+zram_rebuild() (
+  # Never reset a device taken over by Android since our last check.
+  [ -r /proc/swaps ] && ! zram_swapon || return 1
+  if [ "$(zram_disksize)" != 0 ]; then
+    zram_set_node reset 1 && [ "$(zram_disksize)" = 0 ] || return 1
   fi
+  zram_set_node comp_algorithm "$2" && [ "$(zram_cur_algo)" = "$2" ] || return 1
+  zram_set_node disksize "$3" && [ "$(zram_disksize)" = "$3" ] || return 1
+  run_mkswap "$1" && run_swapon "$1" "$4" && zram_match "$2" "$3"
+)
 
-  # Skip the reset when ZRAM already runs the requested compressor at the
-  # requested size: a reset means swapoff, which forces every compressed page
-  # back into RAM -- slow and battery-hungry once the phone has booted.
-  if zram_swapon; then
-    _cur_a="$(zram_cur_algo 2>/dev/null)"; _cur_s="$(zram_disksize 2>/dev/null)"
-    # the kernel stores disksize page-aligned, so compare aligned values
-    _want_s=""; is_uint "$size" && _want_s="$(awk -v b="$size" 'BEGIN{printf "%.0f", int((b+4095)/4096)*4096}')"
-    if { [ -z "$target" ] || [ "$target" = "n/a" ] || [ "$_cur_a" = "$target" ]; } \
-       && { [ -z "$_want_s" ] || [ "$_want_s" = "0" ] || [ "$_cur_s" = "$_want_s" ]; }; then
-      log "ZRAM: already ${_cur_a:-?}/${_cur_s:-?}; no reset needed"
-      return 0
-    fi
+zram_fail() { log "ZRAM: $*"; echo "$*" >&2; return 1; }
+
+zram_apply() (
+  # A boot, profile change or ordinary settings save must never tear down swap.
+  [ -e /sys/block/zram0 ] && [ -r /proc/swaps ] || { zram_fail "ZRAM unavailable"; return 1; }
+  dev="$(zram_swapdev)"
+  [ -n "$dev" ] || { zram_fail "ZRAM device missing"; return 1; }
+  old_alg="$(zram_cur_algo)"; old_size="$(zram_disksize)"
+  is_uint "$old_size" && zram_alg_supported "$old_alg" || { zram_fail "Cannot read ZRAM state"; return 1; }
+  target="$1"; force="$4"
+  if [ "$target" = system ]; then
+    target="$(zram_get_orig orig_algo 2>/dev/null)"
+    [ -n "$target" ] || target="$old_alg"
   fi
-
-  if zram_swapon; then
-    run_swapoff "$dev" >/dev/null 2>&1 || { log "ZRAM: swapoff failed; cannot safely change active zram now"; return 1; }
+  if ! zram_alg_supported "$target"; then
+    case "$force" in
+      1|true|On) target="$(zram_pick_supported "$target")" || return 1 ;;
+      *) zram_fail "Unsupported ZRAM compressor: $target"; return 1 ;;
+    esac
   fi
-
-  echo 1 > /sys/block/zram0/reset 2>/dev/null || true
-  echo 0 > /sys/block/zram0/disksize 2>/dev/null || true
-
-  if [ -n "$target" ] && [ "$target" != "n/a" ]; then
-    echo "$target" > /sys/block/zram0/comp_algorithm 2>/dev/null || true
-  fi
-
-  # no usable size (e.g. "keep current" on a reset device): fall back to 75% RAM
-  if [ -z "$size" ] || [ "$size" = "0" ]; then size="$(zram_resolve_size auto)"; fi
-  _err=""
-  if [ -n "$size" ] && [ "$size" != "0" ]; then
-    echo "$size" > /sys/block/zram0/disksize 2>/dev/null || _err="disksize write refused; "
-    _o="$(run_mkswap "$dev" 2>&1)" || _err="${_err}mkswap: $(echo "$_o" | tail -1); "
-    _o="$(run_swapon "$dev" 32767 2>&1)" || _err="${_err}swapon: $(echo "$_o" | tail -1); "
-  fi
-
-  actual="$(zram_cur_algo 2>/dev/null)"
-  actual_size="$(zram_disksize 2>/dev/null)"
-  # v2.14.0: report what really happened. The old line said "applied" even when
-  # swap never came on.
-  if zram_swapon; then
-    log "ZRAM: applied requested=${algo_in:-system} actual=${actual:-unknown} size=${actual_size:-$size} swap=ON"
+  size="$(zram_resolve_size "$2")"
+  is_uint "$size" || { zram_fail "Invalid ZRAM capacity"; return 1; }
+  page="$(getconf PAGESIZE 2>/dev/null)" || page=4096
+  case "$page" in 4096|16384|65536) ;; *) page=4096 ;; esac
+  size="$(awk -v n="$size" -v p="$page" 'BEGIN{printf "%.0f", int((n+p-1)/p)*p}')"
+  if zram_match "$target" "$size"; then
+    echo "ZRAM active: $target, $(fmt_bytes_gb "$size")"
     return 0
   fi
-  log "ZRAM: FAILED swap is OFF after apply (alg=${actual:-?} size=${actual_size:-?}) ${_err}"
+  if [ "${OX_BOOT:-0}" = 1 ] || [ "${OX_ZRAM_STAGE:-}" = early ]; then
+    log "ZRAM: kept system state $old_alg/$old_size; requested $target/$size"
+    echo "System kept $old_alg, $(fmt_bytes_gb "$old_size"). Target not applied."
+    return 2
+  fi
+  [ "$size" != 0 ] || { zram_fail "No usable ZRAM capacity"; return 1; }
+  # Reset discards backing-store bindings. They belong to the vendor driver.
+  if [ -e /sys/block/zram0/hybridswap_core_enable ] && [ "$(hybrid_core_state)" != disabled ]; then
+    zram_fail "HybridSwap owns ZRAM. Use ColorOS memory settings."
+    return 1
+  fi
+  if [ -e /sys/block/zram0/backing_dev ] && [ "$(cat /sys/block/zram0/backing_dev 2>/dev/null)" != none ]; then
+    zram_fail "ZRAM backing storage in use or unreadable. System state kept."
+    return 1
+  fi
+  active=0
+  priority="$(awk '$1=="/dev/block/zram0" || $1=="/dev/zram0"{print $5;exit}' /proc/swaps)"
+  if zram_swapon; then
+    active=1
+    # Check control permissions before attempting swapoff.
+    for attr in reset comp_algorithm disksize; do
+      [ -w "/sys/block/zram0/$attr" ] || { zram_fail "ZRAM control unavailable: $attr"; return 1; }
+    done
+    [ "$old_size" != 0 ] || return 1
+    zram_capture_orig || { zram_fail "Cannot save original ZRAM state"; return 1; }
+    run_swapoff "$dev" && ! zram_swapon || { zram_fail "ZRAM busy. Current swap was not reset."; return 1; }
+  fi
+  if zram_rebuild "$dev" "$target" "$size" "${priority:-32767}"; then
+    echo "ZRAM active: $target, $(fmt_bytes_gb "$size")"
+    return 0
+  fi
+  # If reset itself failed, the previous swap header may still be intact.
+  if [ "$active" = 1 ] && ! zram_swapon && [ "$(zram_disksize)" = "$old_size" ] &&
+     [ "$(zram_cur_algo)" = "$old_alg" ]; then
+    run_swapon "$dev" "$priority" || true
+  fi
+  if [ "$active" = 1 ] && { zram_match "$old_alg" "$old_size" ||
+       { ! zram_swapon && zram_rebuild "$dev" "$old_alg" "$old_size" "$priority"; }; }; then
+    zram_fail "ZRAM change failed. Previous swap restored."
+  elif zram_swapon; then
+    zram_fail "ZRAM differs from requested settings. Check active swap."
+  else
+    zram_fail "ZRAM swap is OFF. Restore failed. Restart the phone."
+  fi
   return 1
-}
+)
 
-apply_zram_mode_early() {
-  # $1, when given and non-empty, is the resolved algorithm to apply
-  # (e.g. "system" when the ZRAM on/off switch is OFF, or "lz4"/"zstd"/...).
-  # This MUST take precedence over the stored zram_alg so that turning ZRAM
-  # off genuinely reverts to the stock compressor instead of re-applying lz4.
-  arg_alg="${1:-}"
-  size="$(cfg_get zram_size "")"
-  force="$(cfg_get zram_force "1")"
-
-  if [ -n "$arg_alg" ]; then
-    alg="$arg_alg"
-  else
-    alg="$(cfg_get zram_alg "")"
-    [ -z "$alg" ] && alg="system"
-  fi
-  [ -z "$size" ] && size="orig"
-
-  zram_apply "$alg" "$size" "sysfs" "$force"
-}
-
-# ======================================================================
-# v0.6.0 additions: OnePlus RAM expansion restore + explicit ZRAM on/off
-# v0.6.1 fixes: ZRAM on/off switch now genuinely reverts to the stock
-#   compressor (apply_zram_mode_early honours an explicit algorithm arg),
-#   removed the duplicate apply_zram_mode_early definition.
-# ======================================================================
-
-# Restore OnePlus/OPPO RAM Expansion (extended RAM) under root.
-# Root makes ColorOS flip persist.sys.oplus.nandswap.condition to false and
-# tear down the extra swap. Re-assert it so the "+NN GB" comes back.
-# Gated by config key ram_expand (default 1). Safe no-op if disabled.
-ram_expand_apply() {
-  want="$(cfg_get ram_expand 1)"
-  case "$want" in
-    0|false|False|Off|off|no|No)
-      log "RAMEXPAND: disabled by config; leaving system default"
-      return 0
-      ;;
-  esac
-
-  if have resetprop; then
-    resetprop persist.sys.oplus.nandswap.condition true 2>/dev/null || true
-  else
-    setprop persist.sys.oplus.nandswap.condition true 2>/dev/null || true
-  fi
-
-  for n in /sys/block/zram0/hybridswap_dev_life /sys/block/zram*/hybridswap_dev_life; do
-    [ -e "$n" ] && echo 1 > "$n" 2>/dev/null || true
-  done
-
-  log "RAMEXPAND: nandswap.condition=$(getprop persist.sys.oplus.nandswap.condition 2>/dev/null)"
-  return 0
-}
-
-ram_expand_state() {
-  c="$(getprop persist.sys.oplus.nandswap.condition 2>/dev/null)"
-  want="$(cfg_get ram_expand 1)"
-  case "$want" in 0|false|False|Off|off|no|No) echo "off (system default)"; return 0;; esac
-  case "$c" in true) echo "on (nandswap=true)";; *) echo "pending (nandswap=${c:-unset})";; esac
-}
-
-# Resolve the effective ZRAM algorithm honouring the on/off switch.
-# zram_enable=0 -> revert to the stock/system compressor (safe; keeps swap).
-# zram_enable=1 -> use the configured zram_alg (default lz4 => "true LZ4").
-zram_effective_alg() {
-  zen="$(cfg_get zram_enable 1)"
-  case "$zen" in
-    0|false|False|Off|off|no|No) echo "system"; return 0 ;;
-  esac
-  a="$(cfg_get zram_alg "lz4")"
-  [ -n "$a" ] && echo "$a" || echo "lz4"
-}
-
-zram_enable_state() {
-  zen="$(cfg_get zram_enable 1)"
-  case "$zen" in
-    0|false|False|Off|off|no|No) echo "off (stock compressor)";;
-    *) echo "on ($(cfg_get zram_alg lz4))";;
-  esac
-}
+apply_zram_mode_early() (
+  # Exclude concurrent WebUI actions. Recover after a killed shell on next boot.
+  lock="$STATE_DIR/zram.lock"
+  mkdir "$lock" 2>/dev/null || { zram_fail "ZRAM change already running"; return 1; }
+  trap 'rmdir "$lock" 2>/dev/null || :' EXIT
+  zram_apply "${1:-$(zram_effective_alg)}" "$(zram_effective_size)" sysfs "$(cfg_get zram_force 1)"
+)
 
 # ---- v2.15.0: structured output ------------------------------------------------
 # Every report is written through these helpers. With OX_UI=1 (the WebUI) they

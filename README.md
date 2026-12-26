@@ -212,10 +212,10 @@ the module rather than the kernel, to stay within GKI 2.0 KMI limits.
 
 1. Download the correct `AK3_OP13_…_FLASH_THIS.zip` from **Releases** (or the
    **Actions** run artifact).
-2. The zip refuses to flash unless the phone runs a 6.6 kernel on SM8750 (`sun`).
-   If X1 Kernel Manager is not installed it also adds a small module,
-   `op13_ram_expansion_fix`, that restores RAM Expansion under root. Disable it in
-   your root manager if you do not want it; later flashes keep that choice.
+2. The flasher requires Linux 6.6, an identified OnePlus 13 (PJZ110 or CPH2653)
+   and a matching SM8750 or sun platform. If recovery cannot identify the device,
+   installation stops before writing boot. The installer disables the legacy
+   RAM override when accessible. ColorOS manages HybridSwap.
 3. Flash it with a kernel flasher or your root manager's AnyKernel3 flasher.
 4. Reboot.
 5. Install the matching manager APK — **BakaSU:** BakaSU manager
@@ -274,8 +274,10 @@ su -c 'dmesg | grep -E "scanning manager|Crowning manager"'
   ZRAM is a module again, like stock. AERA has no kernel of its own and boots on
   the kernel in `boot`. Enter recovery from the bootloader menu when testing, so a
   hang never leaves a "boot to recovery" flag behind.
-- **ZRAM** — check `/proc/swaps` and `/sys/block/zram0/comp_algorithm`; set LZ4
-  with X1 Kernel Manager if ColorOS chose something else.
+- **ZRAM** — X1 v2.21.3 reports the current swap state separately from the saved
+  target. Only an explicit ZRAM action can restart swap. Active HybridSwap or
+  attached backing storage prevents a live change. Normal boot keeps ColorOS
+  settings. Use the ColorOS settings for storage-backed RAM expansion.
 - **Bootloop** — restore `boot` / `init_boot`, return to the `stock_daily`
   profile and re‑introduce options one at a time.
 - **TEE / Soter attestation flagged by a detector** — expected on an unlocked

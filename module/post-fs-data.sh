@@ -11,9 +11,8 @@ command -v dev_start >/dev/null 2>&1 && dev_start
 # Refresh kernel config cache each boot
 rm -f /data/adb/ox_kernel_manager/kconfig.cache /data/adb/ox_kernel_manager/kconfig.src 2>/dev/null || true
 
-# Apply requested ZRAM algo early if needed (safest early)
-# v2.14.0: early stage only presets the compressor (see zram_apply boot policy).
-OX_ZRAM_STAGE=early sh /data/adb/modules/ox_op13_kernel_manager/ox/oxkm.sh zram-early >/dev/null 2>&1 || true
+# Android initializes swap. Clear an interrupted previous boot's lock only.
+rmdir "$STATE_DIR/zram.lock" 2>/dev/null || true
 
 # Apply charge mode early (best-effort)
 cmode="$(cfg_get charge_mode "normal")"
